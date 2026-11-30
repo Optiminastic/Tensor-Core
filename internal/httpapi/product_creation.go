@@ -55,6 +55,7 @@ func (s *Server) registerProductCreation(r *gin.Engine) {
 	g.POST("/couple-date-plank/builds", read, s.startRegistryBuild(coupleDateProduct, coupleDateCode))
 	g.POST("/pdnp-front-text/builds", read, s.startPDNPBuild)
 	g.POST("/custom-photo", read, s.customPhotoSheet)
+	s.registerProductCreationManual(g, read)
 }
 
 type productCreationRequest struct {

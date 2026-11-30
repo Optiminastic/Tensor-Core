@@ -42,3 +42,24 @@ SET status      = sqlc.arg('status'),
     error       = sqlc.narg('error'),
     updated_at  = now()
 WHERE id = sqlc.arg('id');
+
+-- name: InsertManualProductCreationBuild :one
+-- A build from typed values: the line it renders is stored on it, because
+-- there is no order for the worker to read.
+INSERT INTO product_creation_builds (id, brand_slug, order_number, product, variant, requested_by, manual_line)
+VALUES (sqlc.arg('id'), sqlc.arg('brand_slug'), sqlc.arg('order_number'), sqlc.arg('product'),
+        sqlc.arg('variant'), sqlc.arg('requested_by'), sqlc.arg('manual_line'))
+RETURNING *;
+
+-- name: ListManualBuildVariants :many
+-- Every active registry SKU that has a field mapping of its own or through
+-- its product: the things Product Creation can make from typed values.
+SELECT p.code AS product_code, p.name AS product_name, v.sku::text AS sku, v.name AS variant_name
+FROM products p
+JOIN product_variants v ON v.product_id = p.id
+WHERE p.status = 'active'
+  AND v.status = 'active'
+  AND coalesce(trim(v.sku), '') <> ''
+  AND (EXISTS (SELECT 1 FROM product_field_maps f WHERE f.product_id = p.id AND f.variant_id IS NULL)
+       OR EXISTS (SELECT 1 FROM product_field_maps f WHERE f.variant_id = v.id))
+ORDER BY lower(p.name), lower(v.name), lower(v.sku);

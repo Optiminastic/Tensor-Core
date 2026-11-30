@@ -56,6 +56,8 @@ var productBuilders = map[string]productBuilder{
 	duoSnapProduct:    buildDuoSnap,
 	registryProduct:   registryBuilder(""),
 	coupleDateProduct: registryBuilder(coupleDateCode),
+	// Typed values: the stored line is the whole order (manualOrder).
+	manualProduct: registryBuilder(""),
 }
 
 // previewFileName is the preview stored beside a build's print file.
@@ -269,12 +271,9 @@ func (w *ProductBuildWorker) build(ctx context.Context, b gen.ProductCreationBui
 	if s.storage == nil {
 		return "", "", fmt.Errorf("object storage is not configured on this worker")
 	}
-	brand := b.BrandSlug
-	order, err := s.store.Q.FindOrderByNumberForBrand(ctx, gen.FindOrderByNumberForBrandParams{
-		BrandSlug: &brand, Number: b.OrderNumber,
-	})
+	order, err := w.orderFor(ctx, b)
 	if err != nil {
-		return "", "", fmt.Errorf("order %s could not be read", b.OrderNumber)
+		return "", "", err
 	}
 	f, err := builder(ctx, s, order)
 	if err != nil {
@@ -298,4 +297,20 @@ func (w *ProductBuildWorker) build(ctx context.Context, b gen.ProductCreationBui
 		}
 	}
 	return key, f.name, nil
+}
+
+// orderFor is what a build is made from: its order, or for a build from
+// typed values, the line stored on it.
+func (w *ProductBuildWorker) orderFor(ctx context.Context, b gen.ProductCreationBuild) (gen.Order, error) {
+	if len(b.ManualLine) > 0 {
+		return manualOrder(b), nil
+	}
+	brand := b.BrandSlug
+	order, err := w.server.store.Q.FindOrderByNumberForBrand(ctx, gen.FindOrderByNumberForBrandParams{
+		BrandSlug: &brand, Number: b.OrderNumber,
+	})
+	if err != nil {
+		return gen.Order{}, fmt.Errorf("order %s could not be read", b.OrderNumber)
+	}
+	return order, nil
 }

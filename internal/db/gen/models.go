@@ -648,6 +648,7 @@ type ProductCreationBuild struct {
 	RequestedBy string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+	ManualLine  []byte
 }
 
 type ProductFieldMap struct {

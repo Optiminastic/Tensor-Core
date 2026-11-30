@@ -1813,7 +1813,9 @@ CREATE TABLE product_creation_builds (
     error        text,
     requested_by varchar(64)  NOT NULL DEFAULT '',
     created_at   timestamptz  NOT NULL DEFAULT now(),
-    updated_at   timestamptz  NOT NULL DEFAULT now()
+    updated_at   timestamptz  NOT NULL DEFAULT now(),
+    -- 0147: a manual build's line (SKU + typed values); NULL for an order's build.
+    manual_line  jsonb
 );
 CREATE INDEX ix_product_creation_builds_lookup
     ON product_creation_builds (brand_slug, product, lower(order_number), created_at DESC);

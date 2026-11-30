@@ -79,7 +79,7 @@ func (q *Queries) FindOrderByNumberForBrand(ctx context.Context, arg FindOrderBy
 }
 
 const findReusableProductCreationBuild = `-- name: FindReusableProductCreationBuild :one
-SELECT id, brand_slug, order_number, product, variant, status, storage_key, filename, error, requested_by, created_at, updated_at FROM product_creation_builds
+SELECT id, brand_slug, order_number, product, variant, status, storage_key, filename, error, requested_by, created_at, updated_at, manual_line FROM product_creation_builds
 WHERE brand_slug = $1
   AND product = $2
   AND variant = $3
@@ -119,12 +119,13 @@ func (q *Queries) FindReusableProductCreationBuild(ctx context.Context, arg Find
 		&i.RequestedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ManualLine,
 	)
 	return i, err
 }
 
 const getProductCreationBuild = `-- name: GetProductCreationBuild :one
-SELECT id, brand_slug, order_number, product, variant, status, storage_key, filename, error, requested_by, created_at, updated_at FROM product_creation_builds WHERE id = $1
+SELECT id, brand_slug, order_number, product, variant, status, storage_key, filename, error, requested_by, created_at, updated_at, manual_line FROM product_creation_builds WHERE id = $1
 `
 
 func (q *Queries) GetProductCreationBuild(ctx context.Context, id uuid.UUID) (ProductCreationBuild, error) {
@@ -143,6 +144,55 @@ func (q *Queries) GetProductCreationBuild(ctx context.Context, id uuid.UUID) (Pr
 		&i.RequestedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ManualLine,
+	)
+	return i, err
+}
+
+const insertManualProductCreationBuild = `-- name: InsertManualProductCreationBuild :one
+INSERT INTO product_creation_builds (id, brand_slug, order_number, product, variant, requested_by, manual_line)
+VALUES ($1, $2, $3, $4,
+        $5, $6, $7)
+RETURNING id, brand_slug, order_number, product, variant, status, storage_key, filename, error, requested_by, created_at, updated_at, manual_line
+`
+
+type InsertManualProductCreationBuildParams struct {
+	ID          uuid.UUID
+	BrandSlug   string
+	OrderNumber string
+	Product     string
+	Variant     string
+	RequestedBy string
+	ManualLine  []byte
+}
+
+// A build from typed values: the line it renders is stored on it, because
+// there is no order for the worker to read.
+func (q *Queries) InsertManualProductCreationBuild(ctx context.Context, arg InsertManualProductCreationBuildParams) (ProductCreationBuild, error) {
+	row := q.db.QueryRow(ctx, insertManualProductCreationBuild,
+		arg.ID,
+		arg.BrandSlug,
+		arg.OrderNumber,
+		arg.Product,
+		arg.Variant,
+		arg.RequestedBy,
+		arg.ManualLine,
+	)
+	var i ProductCreationBuild
+	err := row.Scan(
+		&i.ID,
+		&i.BrandSlug,
+		&i.OrderNumber,
+		&i.Product,
+		&i.Variant,
+		&i.Status,
+		&i.StorageKey,
+		&i.Filename,
+		&i.Error,
+		&i.RequestedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ManualLine,
 	)
 	return i, err
 }
@@ -151,7 +201,7 @@ const insertProductCreationBuild = `-- name: InsertProductCreationBuild :one
 INSERT INTO product_creation_builds (id, brand_slug, order_number, product, variant, requested_by)
 VALUES ($1, $2, $3, $4,
         $5, $6)
-RETURNING id, brand_slug, order_number, product, variant, status, storage_key, filename, error, requested_by, created_at, updated_at
+RETURNING id, brand_slug, order_number, product, variant, status, storage_key, filename, error, requested_by, created_at, updated_at, manual_line
 `
 
 type InsertProductCreationBuildParams struct {
@@ -186,8 +236,55 @@ func (q *Queries) InsertProductCreationBuild(ctx context.Context, arg InsertProd
 		&i.RequestedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ManualLine,
 	)
 	return i, err
+}
+
+const listManualBuildVariants = `-- name: ListManualBuildVariants :many
+SELECT p.code AS product_code, p.name AS product_name, v.sku::text AS sku, v.name AS variant_name
+FROM products p
+JOIN product_variants v ON v.product_id = p.id
+WHERE p.status = 'active'
+  AND v.status = 'active'
+  AND coalesce(trim(v.sku), '') <> ''
+  AND (EXISTS (SELECT 1 FROM product_field_maps f WHERE f.product_id = p.id AND f.variant_id IS NULL)
+       OR EXISTS (SELECT 1 FROM product_field_maps f WHERE f.variant_id = v.id))
+ORDER BY lower(p.name), lower(v.name), lower(v.sku)
+`
+
+type ListManualBuildVariantsRow struct {
+	ProductCode string
+	ProductName string
+	Sku         string
+	VariantName string
+}
+
+// Every active registry SKU that has a field mapping of its own or through
+// its product: the things Product Creation can make from typed values.
+func (q *Queries) ListManualBuildVariants(ctx context.Context) ([]ListManualBuildVariantsRow, error) {
+	rows, err := q.db.Query(ctx, listManualBuildVariants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListManualBuildVariantsRow{}
+	for rows.Next() {
+		var i ListManualBuildVariantsRow
+		if err := rows.Scan(
+			&i.ProductCode,
+			&i.ProductName,
+			&i.Sku,
+			&i.VariantName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markProductCreationBuild = `-- name: MarkProductCreationBuild :exec
