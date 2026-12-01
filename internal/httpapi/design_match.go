@@ -26,17 +26,9 @@ func (s *Server) matchDesignForSKU(ctx context.Context, sku *string) production.
 	if sku == nil || strings.TrimSpace(*sku) == "" {
 		return production.MatchResult{Reason: production.IssueSKUMissing}
 	}
-	// The registry's link first: an operator pointing a SKU at an uploaded
-	// design is the deliberate answer to "what prints this". The design's
-	// own SKU field is the older route and still answers for every product
-	// nobody has linked.
-	d, ok := s.registryLinkedDesign(ctx, *sku)
-	if !ok {
-		found, err := s.store.Q.GetDesignBySKU(ctx, sku)
-		if err != nil {
-			return production.MatchResult{Reason: production.IssueNoApprovedDesign}
-		}
-		d = found
+	d, err := s.store.Q.GetDesignBySKU(ctx, sku)
+	if err != nil {
+		return production.MatchResult{Reason: production.IssueNoApprovedDesign}
 	}
 
 	fileID, bboxX, bboxY, bboxZ, ok := s.getOrCreateFileAssetForDesign(ctx, d)
@@ -77,36 +69,6 @@ func (s *Server) matchDesignForSKU(ctx context.Context, sku *string) production.
 	}
 
 	return production.MatchResult{Design: facts}
-}
-
-// registryLinkedDesign is the uploaded design the registry says prints this
-// SKU, when it says one.
-//
-// A non-personalised product - a plain cake topper - is printed from the
-// designer's ready 3MF: uploaded on the Designs page, then linked to the SKU
-// in the registry. Any status counts. The link is somebody's explicit choice
-// of file, and printing needs the file, not the pricing an approval is about.
-// The preview role is skipped: it is drawn for the customer, never printed.
-func (s *Server) registryLinkedDesign(ctx context.Context, sku string) (gen.GetDesignBySKURow, bool) {
-	variant, err := s.store.Q.FindVariantBySKU(ctx, strings.TrimSpace(sku))
-	if err != nil {
-		return gen.GetDesignBySKURow{}, false
-	}
-	rows, err := s.store.Q.ListVariantDesigns(ctx, variant.ID)
-	if err != nil {
-		return gen.GetDesignBySKURow{}, false
-	}
-	for _, r := range rows {
-		if r.DesignID == nil || strings.EqualFold(r.Role, designRolePreview) {
-			continue
-		}
-		d, err := s.store.Q.GetDesignByID(ctx, *r.DesignID)
-		if err != nil {
-			continue
-		}
-		return gen.GetDesignBySKURow(d), true
-	}
-	return gen.GetDesignBySKURow{}, false
 }
 
 // designFileColoursCache holds the colours read from each design file, by
