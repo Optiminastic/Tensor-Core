@@ -104,6 +104,117 @@ func readObjectExtruders(zr *zip.Reader) map[string]int {
 	return out
 }
 
+// bambuPiece is one part of a slicer object: what it is called and the
+// filament it prints in.
+type bambuPiece struct {
+	Name   string
+	Colour string
+}
+
+// readBambuPieces maps object id -> part id -> piece, for objects whose parts
+// name their own extruder in model_settings.config.
+//
+// Bambu Studio records an object's extruder AND each part's. A multi-colour
+// design keeps its colours on the parts: the Gingerbread topper's object says
+// extruder 1, its "white, 2 layers" part says 2 and its "red, 2 layers" part
+// says 3. A part with no extruder of its own prints in the object's.
+func readBambuPieces(zr *zip.Reader) map[string]map[string]bambuPiece {
+	raw := fileFrom(zr, bambuModelSettings)
+	if raw == nil {
+		return nil
+	}
+	filaments := readFilamentColours(zr)
+	if len(filaments) == 0 {
+		return nil
+	}
+	type meta struct {
+		Key   string `xml:"key,attr"`
+		Value string `xml:"value,attr"`
+	}
+	var cfg struct {
+		Objects []struct {
+			ID       string `xml:"id,attr"`
+			Metadata []meta `xml:"metadata"`
+			Parts    []struct {
+				ID       string `xml:"id,attr"`
+				Metadata []meta `xml:"metadata"`
+			} `xml:"part"`
+		} `xml:"object"`
+	}
+	if err := xml.Unmarshal(raw, &cfg); err != nil {
+		return nil
+	}
+	value := func(ms []meta, key string) string {
+		for _, m := range ms {
+			if m.Key == key {
+				return strings.TrimSpace(m.Value)
+			}
+		}
+		return ""
+	}
+	colourOf := func(extruder string) string {
+		n, err := strconv.Atoi(extruder)
+		if err != nil || n < 1 || n > len(filaments) {
+			return ""
+		}
+		hex, _ := normaliseDisplayHex(filaments[n-1])
+		return hex
+	}
+	out := map[string]map[string]bambuPiece{}
+	for _, o := range cfg.Objects {
+		objectExtruder := value(o.Metadata, "extruder")
+		for _, p := range o.Parts {
+			extruder := value(p.Metadata, "extruder")
+			if extruder == "" {
+				extruder = objectExtruder
+			}
+			if out[o.ID] == nil {
+				out[o.ID] = map[string]bambuPiece{}
+			}
+			out[o.ID][p.ID] = bambuPiece{Name: value(p.Metadata, "name"), Colour: colourOf(extruder)}
+		}
+	}
+	return out
+}
+
+// piecesOf is an object's parts as separate coloured Parts, or nil when the
+// object should be read whole: it is not an assembly, its parts are not all
+// known, or they all print in one colour (then nothing is lost by merging, and
+// such a file reads exactly as it always has).
+func piecesOf(
+	external map[string]map[string]xmlObject, o xmlObject, known map[string]bambuPiece,
+) []Part {
+	if len(known) == 0 || len(o.Components.Component) < 2 || len(trianglesOf(o)) > 0 {
+		return nil
+	}
+	colours := map[string]bool{}
+	out := make([]Part, 0, len(o.Components.Component))
+	for _, c := range o.Components.Component {
+		piece, ok := known[c.ObjectID]
+		if !ok || piece.Colour == "" {
+			return nil
+		}
+		referenced, ok := external[c.Path][c.ObjectID]
+		if !ok {
+			return nil
+		}
+		tris := trianglesOf(referenced)
+		if len(tris) == 0 {
+			continue
+		}
+		name := piece.Name
+		if name == "" {
+			name = "object " + o.ID + " part " + c.ObjectID
+		}
+		colours[piece.Colour] = true
+		out = append(out, Part{Name: name, Colour: piece.Colour, Triangles: tris})
+	}
+	if len(colours) < 2 {
+		return nil
+	}
+	return out
+}
+
 // readFilamentColours reads what each extruder is loaded with.
 //
 // The file is JSON despite the .config extension, and every value in it is a

@@ -88,9 +88,19 @@ func Read3MF(data []byte) ([]Part, error) {
 	// threemf_bambu.go.
 	external := componentGeometry(zr, componentPaths(m.Resources.Objects))
 	byExtruder := readBambuColours(zr)
+	pieces := readBambuPieces(zr)
 
 	parts := make([]Part, 0, len(m.Resources.Objects))
 	for _, o := range m.Resources.Objects {
+		// A slicer export whose object is several pieces printing in
+		// DIFFERENT filaments - a cake topper's brown body with white icing
+		// and a red bow - is those pieces, each in its own colour. Merged into
+		// the object, the whole topper took the body's colour and printed
+		// brown. See threemf_bambu.go.
+		if split := piecesOf(external, o, pieces[o.ID]); len(split) > 0 {
+			parts = append(parts, split...)
+			continue
+		}
 		tris := trianglesOf(o)
 		if len(tris) == 0 {
 			// Before giving up: an object with no mesh of its own may be an

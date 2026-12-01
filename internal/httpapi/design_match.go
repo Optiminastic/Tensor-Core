@@ -5,11 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 
 	"github.com/Optiminastic/tensor-core/internal/db"
 	"github.com/Optiminastic/tensor-core/internal/db/gen"
+	"github.com/Optiminastic/tensor-core/internal/meshio"
 	"github.com/Optiminastic/tensor-core/internal/production"
 	"github.com/Optiminastic/tensor-core/internal/slicing"
 )
@@ -34,8 +36,15 @@ func (s *Server) matchDesignForSKU(ctx context.Context, sku *string) production.
 		return production.MatchResult{Reason: production.IssueSTLMissing}
 	}
 
+	colours := colourSetOf(d.Colour)
+	// A multi-colour model file knows its colours better than the design's
+	// one colour field: a cake topper with icing and a bow prints in three,
+	// and colour decides which printer can take the bed.
+	if fromFile := s.designFileColours(ctx, d.StlKey); len(fromFile) > 0 {
+		colours = fromFile
+	}
 	facts := &production.DesignFacts{
-		DesignID: d.ID, Material: d.Material, Colours: colourSetOf(d.Colour), PrintFileID: fileID,
+		DesignID: d.ID, Material: d.Material, Colours: colours, PrintFileID: fileID,
 		QualityMM: slicing.LayerHeightMM(d.Quality),
 		BboxXMM:   bboxX, BboxYMM: bboxY, BboxZMM: bboxZ,
 	}
@@ -60,6 +69,45 @@ func (s *Server) matchDesignForSKU(ctx context.Context, sku *string) production.
 	}
 
 	return production.MatchResult{Design: facts}
+}
+
+// designFileColoursCache holds the colours read from each design file, by
+// storage key. A key names one uploaded file and is never overwritten (a new
+// upload is a new key), so an answer never goes stale; caching it saves a
+// download per job for a pack that makes ten of them at once.
+var designFileColoursCache sync.Map
+
+// designFileColours is every colour a 3MF design file prints in, or nil for an
+// STL, an unreadable file, or one that names no colours - the caller then keeps
+// the design's own colour, as before.
+func (s *Server) designFileColours(ctx context.Context, key string) []string {
+	if !strings.EqualFold(filepath.Ext(key), ".3mf") || s.storage == nil {
+		return nil
+	}
+	if cached, ok := designFileColoursCache.Load(key); ok {
+		return cached.([]string)
+	}
+	tmp, err := os.CreateTemp("", "tensor-design-colours-*.3mf")
+	if err != nil {
+		return nil
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer func() { _ = os.Remove(tmpPath) }()
+	if err := s.storage.Download(ctx, key, tmpPath); err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(tmpPath)
+	if err != nil {
+		return nil
+	}
+	parts, err := meshio.Read3MF(data)
+	if err != nil {
+		return nil
+	}
+	colours := modelColours(parts)
+	designFileColoursCache.Store(key, colours)
+	return colours
 }
 
 // colourSetOf wraps a design's single colour string into the one-element
