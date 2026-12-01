@@ -12,6 +12,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -189,4 +190,48 @@ func (s *Server) storeReadyModel(c *gin.Context, key, filename string, data []by
 		SizeBytes: int64(len(data)), UploadedBy: actor, Notes: notes,
 		CreatedAt: db.Time(created.CreatedAt), Source: "uploaded", Kind: "3mf",
 	})
+}
+
+// attachReadyModel gives an existing job its SKU's registry ready model, for
+// Rebuild model on a product that prints a .3mf.
+//
+// A ready model is attached when a job is CREATED. A job created before its
+// product was set up - an order that arrived first - never got one, and Rebuild
+// refused it ("uploaded rather than rendered"). It now does what an operator's
+// Upload model would: attach the file, record its colours, clear the
+// no-model issue, and re-plate an open bed that already holds the job.
+func (s *Server) attachReadyModel(c *gin.Context, job gen.ProductionJob, facts *production.DesignFacts) {
+	ctx := c.Request.Context()
+	params := gen.SetProductionJobPrintFileParams{PrintFileID: facts.PrintFileID, ID: job.ID}
+	if len(facts.Colours) > 0 {
+		encoded, err := json.Marshal(facts.Colours)
+		if err != nil {
+			detail(c, http.StatusInternalServerError, "Could not record the file's colours.")
+			return
+		}
+		count := int32(len(facts.Colours))
+		params.SetColours, params.Colours, params.ColourCount = true, encoded, &count
+	}
+	updated, err := s.store.Q.SetProductionJobPrintFile(ctx, params)
+	if err != nil {
+		detail(c, http.StatusInternalServerError, "Could not attach the .3mf to the job.")
+		return
+	}
+	if err := s.store.Q.ClearJobModelError(ctx, job.ID); err != nil {
+		obs.FromContext(ctx).Warn("could not clear the model error", "job", job.JobNumber, "error", err)
+	}
+	if err := recordJobEvent(ctx, s.store.Q, jobEvent{
+		JobID: job.ID, EventType: production.EventModelUploaded, ActorID: currentUserID(c),
+		Comment: strPtr("registry ready model (.3mf)"),
+	}); err != nil {
+		obs.FromContext(ctx).Warn("could not record the ready model", "job", job.JobNumber, "error", err)
+	}
+	if updated.BatchID != nil {
+		if batch, err := s.store.Q.GetBatchByID(ctx, *updated.BatchID); err == nil &&
+			(batch.Status == production.BatchPendingApproval || batch.Status == production.BatchOpen) {
+			s.replateWhenRendersSettle(ctx, updated)
+		}
+	}
+	obs.FromContext(ctx).Info("ready model attached to job", "job", job.JobNumber)
+	c.JSON(http.StatusAccepted, s.singleJobDTO(ctx, updated))
 }

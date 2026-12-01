@@ -50,6 +50,12 @@ func (s *Server) rerenderProductionJob(c *gin.Context) {
 	if adopted, ok := s.adoptRegistrySKU(ctx, job); ok {
 		job = adopted
 	}
+	// A product printing a registry .3mf has nothing to render: Rebuild gives
+	// the job that file, which it never got if it was created first.
+	if facts, ok := s.readyModelForSKU(ctx, deref(job.Sku)); ok {
+		s.attachReadyModel(c, job, facts)
+		return
+	}
 	// An uploaded design has no template to rebuild from, and saying so is more
 	// use than queueing work that would fail with errNotPersonalisable.
 	if !s.rendersProduct(ctx, deref(job.Sku), deref(job.ProductName)) {
