@@ -1,4 +1,5 @@
-// Command loadtemplates registers .scad files from a directory as design
+// Command loadtemplates registers .scad files (and .3mf ready models, printed
+// as they are for a product nothing personalises) from a directory as design
 // templates, the same way an upload through the Registry page would.
 //
 // It exists because the three plank templates ship compiled into the binary.
@@ -30,6 +31,8 @@ import (
 	"github.com/Optiminastic/tensor-core/internal/config"
 	"github.com/Optiminastic/tensor-core/internal/db"
 	"github.com/Optiminastic/tensor-core/internal/db/gen"
+	"github.com/Optiminastic/tensor-core/internal/meshio"
+	"github.com/Optiminastic/tensor-core/internal/orientation"
 	"github.com/Optiminastic/tensor-core/internal/personalise"
 	"github.com/Optiminastic/tensor-core/internal/storage"
 )
@@ -45,7 +48,7 @@ const uploadedBy = "loadtemplates"
 func main() {
 	_ = godotenv.Load("env/local.env")
 	if len(os.Args) < 2 {
-		log.Fatal("usage: loadtemplates <directory of .scad files>")
+		log.Fatal("usage: loadtemplates <directory of .scad / .3mf files>")
 	}
 	dir := os.Args[1]
 
@@ -84,7 +87,8 @@ func main() {
 		// Exact .scad only. The folder is a working directory full of .bak,
 		// .bakC, .bakD ... and loading a backup as the live template would
 		// silently reinstate whatever was wrong with it.
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".scad") {
+		ext := strings.ToLower(filepath.Ext(entry.Name()))
+		if entry.IsDir() || (ext != ".scad" && ext != ".3mf") {
 			continue
 		}
 		key := strings.ToLower(strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name())))
@@ -104,27 +108,44 @@ func loadOne(
 		return fmt.Errorf("read: %w", err)
 	}
 	if len(source) > maxTemplateBytes {
-		return fmt.Errorf("larger than 1 MB (%d bytes)", len(source))
+		return fmt.Errorf("larger than 5 MB (%d bytes)", len(source))
 	}
-	// Refused before it is stored, not after it has printed something: OpenSCAD
-	// accepts an unknown -D silently, so a template missing NAME_L renders a
-	// plank with no name and exits 0.
-	if missing := personalise.MissingParamsForTemplate(key, source); len(missing) > 0 {
+	ext, contentType := ".scad", "application/x-openscad"
+	var bx, by, bz *float64
+	if strings.EqualFold(filepath.Ext(path), ".3mf") {
+		// A ready model: printed as it is, so nothing to declare - but it must
+		// be a model, not a sliced plate, and it is measured for the packer.
+		ext, contentType = ".3mf", "model/3mf"
+		if meshio.IsSlicedPlate(source) {
+			return fmt.Errorf("is a sliced plate (.gcode.3mf), not a model")
+		}
+		if _, err := meshio.Read3MF(source); err != nil {
+			return fmt.Errorf("has no readable model: %w", err)
+		}
+		if mesh, err := orientation.LoadModel(path, ".3mf"); err == nil {
+			dx, dy, dz := mesh.Max.X-mesh.Min.X, mesh.Max.Y-mesh.Min.Y, mesh.Max.Z-mesh.Min.Z
+			bx, by, bz = &dx, &dy, &dz
+		}
+	} else if missing := personalise.MissingParamsForTemplate(key, source); len(missing) > 0 {
+		// Refused before it is stored, not after it has printed something:
+		// OpenSCAD accepts an unknown -D silently, so a template missing
+		// NAME_L renders a plank with no name and exits 0.
 		return fmt.Errorf("does not declare %s", strings.Join(missing, ", "))
 	}
 
 	fileID := uuid.New()
-	storageKey := fmt.Sprintf("templates/%s/%s.scad", key, fileID)
+	storageKey := fmt.Sprintf("templates/%s/%s%s", key, fileID, ext)
 	if err := objects.Put(ctx, storageKey, bytes.NewReader(source),
-		int64(len(source)), "application/x-openscad"); err != nil {
+		int64(len(source)), contentType); err != nil {
 		return fmt.Errorf("store file: %w", err)
 	}
 
 	var version int32
 	err = store.InTx(ctx, func(q *gen.Queries) error {
 		asset, err := q.InsertFileAsset(ctx, gen.InsertFileAssetParams{
-			ID: fileID, Filename: filepath.Base(path), ContentType: "application/x-openscad",
+			ID: fileID, Filename: filepath.Base(path), ContentType: contentType,
 			SizeBytes: int64(len(source)), StorageKey: storageKey, UploadedBy: uploadedBy,
+			BboxXMm: bx, BboxYMm: by, BboxZMm: bz,
 		})
 		if err != nil {
 			return err

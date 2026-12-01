@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/google/uuid"
 
@@ -25,6 +24,10 @@ import (
 func (s *Server) matchDesignForSKU(ctx context.Context, sku *string) production.MatchResult {
 	if sku == nil || strings.TrimSpace(*sku) == "" {
 		return production.MatchResult{Reason: production.IssueSKUMissing}
+	}
+	// A registry ready model first: the SKU's design file IS the print.
+	if facts, ok := s.readyModelForSKU(ctx, *sku); ok {
+		return production.MatchResult{Design: facts}
 	}
 	d, err := s.store.Q.GetDesignBySKU(ctx, sku)
 	if err != nil {
@@ -70,12 +73,6 @@ func (s *Server) matchDesignForSKU(ctx context.Context, sku *string) production.
 
 	return production.MatchResult{Design: facts}
 }
-
-// designFileColoursCache holds the colours read from each design file, by
-// storage key. A key names one uploaded file and is never overwritten (a new
-// upload is a new key), so an answer never goes stale; caching it saves a
-// download per job for a pack that makes ten of them at once.
-var designFileColoursCache sync.Map
 
 // designFileColours is every colour a 3MF design file prints in, or nil for an
 // STL, an unreadable file, or one that names no colours - the caller then keeps

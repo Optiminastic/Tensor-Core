@@ -54,6 +54,9 @@ type templateResponse struct {
 	// once somebody has replaced it; "embedded" while it still comes from the
 	// binary. The distinction is the whole point of the page.
 	Source string `json:"source"`
+	// Kind is what the file is: "scad" for a template rendered for each order,
+	// "3mf" for a ready model printed as it is.
+	Kind string `json:"kind"`
 	// Section is the heading this file is filed under on the Designs tab, or
 	// empty when nobody has filed it - in which case the screen sorts it by
 	// what UsedBy says it is actually for.
@@ -135,7 +138,7 @@ func (s *Server) uploadedTemplates(ctx context.Context) (map[string]templateResp
 		uploaded[strings.ToLower(t.TemplateKey)] = templateResponse{
 			Key: t.TemplateKey, Version: t.Version, Filename: t.Filename,
 			SizeBytes: t.SizeBytes, UploadedBy: t.UploadedBy, Notes: t.Notes,
-			CreatedAt: db.Time(t.CreatedAt), Source: "uploaded",
+			CreatedAt: db.Time(t.CreatedAt), Source: "uploaded", Kind: templateKind(t.Filename),
 		}
 	}
 	return uploaded, nil
@@ -156,7 +159,7 @@ func (s *Server) templatesForKeys(ctx context.Context, keys []string) ([]templat
 			out = append(out, t)
 			continue
 		}
-		out = append(out, templateResponse{Key: key, Source: "embedded"})
+		out = append(out, templateResponse{Key: key, Source: "embedded", Kind: "scad"})
 	}
 	return out, nil
 }
@@ -215,7 +218,7 @@ func (s *Server) listDesignTemplates(c *gin.Context) {
 			continue
 		}
 		out = append(out, templateResponse{
-			Key: key, Source: "embedded", UsedBy: usage[key], Section: sections[key],
+			Key: key, Source: "embedded", Kind: "scad", UsedBy: usage[key], Section: sections[key],
 			SelfColoured: selfColoured[key],
 		})
 	}
@@ -393,12 +396,16 @@ func (s *Server) uploadDesignTemplate(c *gin.Context) {
 
 	header, err := c.FormFile("file")
 	if err != nil {
-		detail(c, http.StatusUnprocessableEntity, "Attach the .scad file to upload.")
+		detail(c, http.StatusUnprocessableEntity, "Attach the .scad or .3mf file to upload.")
 		return
 	}
-	if ext := strings.ToLower(filepath.Ext(header.Filename)); ext != ".scad" {
+	// Two kinds of design file: a .scad template rendered for each order, or
+	// a .3mf ready model printed as it is (a product nobody personalises).
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+	if ext != ".scad" && ext != readyModelExt {
 		detail(c, http.StatusUnprocessableEntity,
-			"A template is an OpenSCAD .scad file. Upload the .scad, not the rendered model.")
+			"A design file is an OpenSCAD .scad template, or a ready-to-print .3mf for a "+
+				"product nothing personalises.")
 		return
 	}
 	if header.Size > maxTemplateBytes {
@@ -415,6 +422,10 @@ func (s *Server) uploadDesignTemplate(c *gin.Context) {
 	source, err := io.ReadAll(io.LimitReader(src, maxTemplateBytes+1))
 	if err != nil {
 		detail(c, http.StatusInternalServerError, "Could not read the uploaded file.")
+		return
+	}
+	if ext == readyModelExt {
+		s.storeReadyModel(c, key, header.Filename, source)
 		return
 	}
 
@@ -509,7 +520,7 @@ func (s *Server) uploadDesignTemplate(c *gin.Context) {
 	c.JSON(http.StatusCreated, templateResponse{
 		Key: key, Version: created.Version, Filename: header.Filename,
 		SizeBytes: int64(len(source)), UploadedBy: actor, Notes: notesPtr,
-		CreatedAt: db.Time(created.CreatedAt), Source: "uploaded",
+		CreatedAt: db.Time(created.CreatedAt), Source: "uploaded", Kind: "scad",
 	})
 }
 

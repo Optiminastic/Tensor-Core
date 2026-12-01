@@ -510,6 +510,10 @@ func (s *Server) variantDesignRefusal(
 		return "There is no design file called " + key +
 			". Upload it on the Designs tab first."
 	}
+	// A ready model prints as it is: no variables to read, no pieces to draw.
+	if s.isReadyModelTemplate(ctx, key) {
+		return ""
+	}
 
 	sku := strings.TrimSpace(deref(variant.Sku))
 
