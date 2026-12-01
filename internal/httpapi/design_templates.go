@@ -18,8 +18,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -220,8 +222,12 @@ func (s *Server) listDesignTemplates(c *gin.Context) {
 	// An upload for a key this binary does not ship is still real and still
 	// used; hiding it would make a template render from a file the page denies
 	// exists.
-	for _, t := range uploaded {
-		out = append(out, t)
+	//
+	// In key order: ranging over the map gave a different order on every
+	// load, so the registry's template dropdown reshuffled under the cursor
+	// each time the page re-rendered.
+	for _, key := range slices.Sorted(maps.Keys(uploaded)) {
+		out = append(out, uploaded[key])
 	}
 	// ?page=N is the Designs tab's page: the merge is Go's, so it is cut here.
 	if numbered, paged, ok := parseOffsetPage(c); !ok {
