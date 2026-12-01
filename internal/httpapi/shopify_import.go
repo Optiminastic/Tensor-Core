@@ -37,7 +37,7 @@ func (s *Server) importShopifyOrder(
 	ctx context.Context, connID *uuid.UUID, brandSlug string,
 	payload shopifyOrderPayload, fallbackStatus string,
 ) (gen.Order, error) {
-	items := mapShopifyLineItems(s.narrowBundleProps(ctx, payload.LineItems))
+	items := mapShopifyLineItems(s.narrowBundleProps(ctx, shareAddonProps(payload.LineItems)))
 	lineItemsJSON, err := json.Marshal(items)
 	if err != nil {
 		return gen.Order{}, err
@@ -349,6 +349,9 @@ type shopifyLineItem struct {
 	FromBundle bool `json:"from_bundle,omitempty"`
 	// Bundle is that bundle's title, carried onto the line - see LineItem.Bundle.
 	Bundle string `json:"bundle,omitempty"`
+	// Container marks a line whose add-ons are the things printed - see
+	// shareAddonProps and LineItem.Container.
+	Container bool `json:"container,omitempty"`
 }
 
 type shopifyLineProp struct {
@@ -421,6 +424,7 @@ func mapShopifyLineItems(items []shopifyLineItem) []production.LineItem {
 			Properties:                   keepProperties(li.Properties),
 			VariantTitle:                 nonEmptyPtr(li.VariantTitle),
 			Bundle:                       bundleTitle(li),
+			Container:                    li.Container,
 			ImageURL:                     nonEmptyPtr(li.ImageURL),
 			UnitPrice:                    nonEmptyPtr(li.UnitPrice),
 			DiscountedUnitPrice:          nonEmptyPtr(li.DiscountedUnitPrice),

@@ -945,6 +945,10 @@ func (s *Server) buildJobsForOrder(
 	// at all.
 	minted := map[string]bool{}
 	for _, li := range items {
+		// A pack whose contents are their own lines prints nothing itself.
+		if li.Container {
+			continue
+		}
 		// A line with no SKU takes its registry product's stand-in SKU, so
 		// everything below - and every SKU lookup after it - finds the
 		// product. See resolveLineSKU.

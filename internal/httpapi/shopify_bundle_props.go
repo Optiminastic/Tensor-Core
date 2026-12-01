@@ -25,23 +25,38 @@ import (
 // is returned untouched: dropping a customer's words because the registry is
 // still being set up would lose them for good.
 func (s *Server) narrowBundleProps(ctx context.Context, items []shopifyLineItem) []shopifyLineItem {
+	shares := map[string]int{}
 	for i, li := range items {
 		if !li.FromBundle || strings.TrimSpace(li.SKU) == "" {
 			continue
 		}
 		used := s.mappedPropertyKeys(ctx, li.SKU)
+		addon := isAddonLine(li)
 		if len(used) == 0 {
+			// An add-on's container keeps every field the customer typed, so
+			// an add-on that reads none (a plain topper) can drop the ones it
+			// was handed without losing anything. Its own bookkeeping stays.
+			if addon {
+				items[i].Properties = ownProps(li.Properties)
+			}
 			continue
 		}
+		props := li.Properties
+		if addon {
+			props = numberedShares(props, used, addonProp(props, addonParentProperty), shares)
+		}
 		slots := slotNumbers(used)
-		kept := make([]shopifyLineProp, 0, len(li.Properties))
-		for _, p := range li.Properties {
+		kept := make([]shopifyLineProp, 0, len(props))
+		for _, p := range props {
 			if keepsField(used, slots, p.Name) {
 				kept = append(kept, p)
 			}
 		}
-		if len(kept) > 0 {
+		switch {
+		case len(kept) > 0:
 			items[i].Properties = kept
+		case addon:
+			items[i].Properties = ownProps(li.Properties)
 		}
 	}
 	return items

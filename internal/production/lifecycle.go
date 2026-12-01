@@ -366,6 +366,12 @@ type LineItem struct {
 	// sold on its own. A bundle line's job is named for the item it prints
 	// (JOB-116755-ROSE) rather than numbered -2, -3.
 	Bundle string `json:"bundle,omitempty"`
+
+	// Container marks a line that is sold and priced but not printed: a pack
+	// whose contents arrive as their own lines (the Christmas Cake Toppers
+	// pack and its Globo add-on toppers). It stays on the order as the record
+	// of what was bought and typed; it makes no job.
+	Container bool `json:"container,omitempty"`
 }
 
 // LineProp is one Shopify line-item custom attribute, verbatim.
