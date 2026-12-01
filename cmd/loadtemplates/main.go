@@ -34,10 +34,11 @@ import (
 	"github.com/Optiminastic/tensor-core/internal/storage"
 )
 
-// maxTemplateBytes matches the HTTP upload limit. The shop's own masters are
-// 45 KB; a megabyte is room for one that grows tenfold and still refuses a 3MF
-// sent by mistake.
-const maxTemplateBytes = 1 << 20
+// maxTemplateBytes matches the HTTP upload limit (design_templates.go). It
+// was 1 MB here after the HTTP limit had moved to 5 MB, so a file the Registry
+// page accepts - the 1.27 MB Christmas Tissue Stand, its artwork inlined - was
+// refused by this tool.
+const maxTemplateBytes = 5 << 20
 
 const uploadedBy = "loadtemplates"
 
