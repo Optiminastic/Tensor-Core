@@ -20,6 +20,7 @@ package httpapi
 // itself prints nothing.
 
 import (
+	"context"
 	"strings"
 
 	"github.com/Optiminastic/tensor-core/internal/personalise"
@@ -33,16 +34,23 @@ const (
 )
 
 // shareAddonProps hands an add-on group's fields down to its add-on lines and
-// marks the line they hang from as a container.
+// marks the line they hang from as a container - but only for a group whose
+// add-ons are what gets printed.
+//
+// Globo's "merge" setting is store-wide, so EVERY product with a Globo add-on
+// arrives in this shape, not only the toppers pack. A Dream Name Plank with a
+// "1 Red Heart" add-on is a plank line marked _gpo_product_group plus a heart
+// line: there the plank is the product and the heart an extra, and marking the
+// plank a container made no job for the plank at all (orders T3DPS-117305 to
+// 117343, December 2026). So a group is a pack only when at least one of its
+// add-ons is a product Tensor makes (isMadeHere: a SKU the registry knows).
+// Any other group is left exactly as it arrived.
 //
 // Only the customer's own fields travel: a key starting "_" is Globo's
 // bookkeeping (the group id, "_has_gpo") and says nothing about the topper.
 // The container keeps every field it had, so the order still records exactly
 // what was typed even after each topper has kept only its share.
-//
-// A parent line with no add-ons in this order is left alone - it is an
-// ordinary product that happens to use Globo, and it prints like one.
-func shareAddonProps(items []shopifyLineItem) []shopifyLineItem {
+func shareAddonProps(items []shopifyLineItem, isMadeHere func(sku string) bool) []shopifyLineItem {
 	parents := map[string]int{}
 	for i, li := range items {
 		if g := addonProp(li.Properties, addonGroupProperty); g != "" {
@@ -52,26 +60,57 @@ func shareAddonProps(items []shopifyLineItem) []shopifyLineItem {
 	if len(parents) == 0 {
 		return items
 	}
+	addons := map[int][]int{}
 	for i, li := range items {
-		p, ok := parents[addonProp(li.Properties, addonParentProperty)]
-		if !ok || p == i {
+		if p, ok := parents[addonProp(li.Properties, addonParentProperty)]; ok && p != i {
+			addons[p] = append(addons[p], i)
+		}
+	}
+	for p, children := range addons {
+		if !anyMadeHere(items, children, isMadeHere) {
 			continue
 		}
-		parent := items[p]
-		props := append([]shopifyLineProp(nil), li.Properties...)
-		for _, pp := range parent.Properties {
-			if !strings.HasPrefix(strings.TrimSpace(pp.Name), "_") {
-				props = append(props, pp)
-			}
-		}
-		items[i].Properties = props
-		items[i].FromBundle = true
-		if strings.TrimSpace(items[i].Bundle) == "" {
-			items[i].Bundle = firstNonEmpty(parent.Title, parent.Name)
+		for _, i := range children {
+			handDown(items, p, i)
 		}
 		items[p].Container = true
 	}
 	return items
+}
+
+// anyMadeHere reports whether any of these lines is a product Tensor makes.
+func anyMadeHere(items []shopifyLineItem, lines []int, isMadeHere func(string) bool) bool {
+	for _, i := range lines {
+		if sku := strings.TrimSpace(items[i].SKU); sku != "" && isMadeHere(sku) {
+			return true
+		}
+	}
+	return false
+}
+
+// handDown gives add-on line i its pack's customer fields.
+func handDown(items []shopifyLineItem, parent, i int) {
+	props := append([]shopifyLineProp(nil), items[i].Properties...)
+	for _, pp := range items[parent].Properties {
+		if !strings.HasPrefix(strings.TrimSpace(pp.Name), "_") {
+			props = append(props, pp)
+		}
+	}
+	items[i].Properties = props
+	items[i].FromBundle = true
+	if strings.TrimSpace(items[i].Bundle) == "" {
+		items[i].Bundle = firstNonEmpty(items[parent].Title, items[parent].Name)
+	}
+}
+
+// registryMakes reports whether a SKU is a product in the registry - the test
+// shareAddonProps uses to tell a pack of printed parts from a product with
+// extras.
+func (s *Server) registryMakes(ctx context.Context) func(sku string) bool {
+	return func(sku string) bool {
+		_, err := s.store.Q.FindVariantBySKU(ctx, strings.TrimSpace(sku))
+		return err == nil
+	}
 }
 
 // ownProps is what an add-on line carried before its container's fields were

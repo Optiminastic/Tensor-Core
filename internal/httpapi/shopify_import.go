@@ -37,7 +37,7 @@ func (s *Server) importShopifyOrder(
 	ctx context.Context, connID *uuid.UUID, brandSlug string,
 	payload shopifyOrderPayload, fallbackStatus string,
 ) (gen.Order, error) {
-	items := mapShopifyLineItems(s.narrowBundleProps(ctx, shareAddonProps(payload.LineItems)))
+	items := mapShopifyLineItems(s.narrowBundleProps(ctx, shareAddonProps(payload.LineItems, s.registryMakes(ctx))))
 	lineItemsJSON, err := json.Marshal(items)
 	if err != nil {
 		return gen.Order{}, err

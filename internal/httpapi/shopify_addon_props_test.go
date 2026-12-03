@@ -59,7 +59,7 @@ func TestIntegrationAddonPackHandsEachTopperItsOwnText(t *testing.T) {
 	s := NewServer(config.Settings{Environment: "development", AuthAudience: "tensor-core"},
 		store, auth.NewGuards(newTokenMinter(t).verifier, ""), nil)
 
-	items := mapShopifyLineItems(s.narrowBundleProps(ctx, shareAddonProps(toppersOrder())))
+	items := mapShopifyLineItems(s.narrowBundleProps(ctx, shareAddonProps(toppersOrder(), s.registryMakes(ctx))))
 
 	if !items[0].Container || len(items[0].Properties) != 6 {
 		t.Errorf("pack: container=%v props=%v, want a container keeping all six fields",
@@ -94,8 +94,34 @@ func TestIntegrationAddonPackHandsEachTopperItsOwnText(t *testing.T) {
 func TestAddonParentWithoutAddonsIsNotAContainer(t *testing.T) {
 	got := shareAddonProps([]shopifyLineItem{{SKU: "CTS-TREE-CLASSIC", Properties: []shopifyLineProp{
 		{Name: addonGroupProperty, Value: "42"}, {Name: "Design", Value: "Deer"},
-	}}})
+	}}}, func(string) bool { return true })
 	if got[0].Container || got[0].FromBundle {
 		t.Errorf("a lone Globo line became container=%v bundle=%v", got[0].Container, got[0].FromBundle)
+	}
+}
+
+// A product with Globo extras - a Dream Name Plank with a "1 Red Heart" add-on
+// - is the thing printed. Globo's merge marks it like a pack, but its add-ons
+// are nothing Tensor makes, so the plank stays an ordinary line and the heart
+// keeps only what it carried. Orders T3DPS-117305 to 117343 lost their plank
+// jobs to this.
+func TestAddonGroupOfExtrasLeavesTheMainProductPrinting(t *testing.T) {
+	group := "1796284558040"
+	got := shareAddonProps([]shopifyLineItem{
+		{Title: "Add-on Red Heart", Properties: []shopifyLineProp{
+			{Name: "STEP 3-", Value: "1 RED HEART"},
+			{Name: addonParentProperty, Value: group},
+		}},
+		{SKU: "DNP-BLU", Title: "Dream Name Plank", Properties: []shopifyLineProp{
+			{Name: "STEP 4-First Name-", Value: "PIYUSH"},
+			{Name: addonGroupProperty, Value: group},
+		}},
+	}, func(sku string) bool { return sku == "CCT-GINGERBREAD" })
+
+	if got[1].Container {
+		t.Error("the plank became a container; it would get no job")
+	}
+	if got[0].FromBundle || len(got[0].Properties) != 2 {
+		t.Errorf("the heart was given the plank's fields: bundle=%v props=%v", got[0].FromBundle, got[0].Properties)
 	}
 }
