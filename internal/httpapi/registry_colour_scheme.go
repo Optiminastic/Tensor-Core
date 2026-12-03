@@ -30,10 +30,13 @@ import (
 	"github.com/Optiminastic/tensor-core/internal/db/gen"
 )
 
-// maxSchemeParts bounds a scheme. A design file prints as two or three pieces;
-// anything beyond this is a loop that got away from somebody, and each piece
-// costs a render to verify.
-const maxSchemeParts = 12
+// maxSchemeParts bounds a scheme. Most design files print as two or three
+// pieces, but a file whose pieces are FILAMENTS - one PART per spool, the base
+// and text drawn in whichever spool the customer chose - needs one piece per
+// colour it offers: the Doctor Desk Name Plank sells 13 base colours and its
+// logo adds navy, 14 in all. Anything beyond this is a loop that got away from
+// somebody, and each piece costs a render to verify.
+const maxSchemeParts = 16
 
 type colourSchemePart struct {
 	PartName string `json:"part_name" binding:"required"`
