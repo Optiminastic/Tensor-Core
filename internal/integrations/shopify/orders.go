@@ -394,7 +394,7 @@ func toOrderSummary(n orderNode) OrderSummary {
 		FulfillmentStatus: strings.ToLower(n.DisplayFulfillmentStatus),
 		ReturnStatus:      strings.ToLower(n.ReturnStatus),
 		SourceName:        n.SourceName,
-		SubtotalPrice:     n.SubtotalPriceSet.ShopMoney.Amount,
+		SubtotalPrice:     subtotalBeforeDiscounts(n),
 		TotalDiscounts:    n.TotalDiscountsSet.ShopMoney.Amount,
 		TotalShipping:     n.TotalShippingPriceSet.ShopMoney.Amount,
 		TotalReceived:     n.TotalReceivedSet.ShopMoney.Amount,
