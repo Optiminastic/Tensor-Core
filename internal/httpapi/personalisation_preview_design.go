@@ -405,7 +405,7 @@ func (s *Server) renderPieces(
 		go func(i int, part colourPart) {
 			defer wg.Done()
 
-			stl, err := s.renderer.RenderSTL(ctx, template, plan.argsForPart(part.Name))
+			mesh, painted, err := s.renderPiece(ctx, template, plan.argsForPart(part.Name), part)
 			if err != nil {
 				// A piece the order did not buy renders nothing, and for an
 				// OPTIONAL piece that is the answer rather than a fault. Its
@@ -414,11 +414,6 @@ func (s *Server) renderPieces(
 					return
 				}
 				failures[i] = fmt.Errorf("render the %s: %w", part.Name, err)
-				return
-			}
-			mesh, err := meshFromSTL(stl)
-			if err != nil {
-				failures[i] = fmt.Errorf("read the %s: %w", part.Name, err)
 				return
 			}
 			// An empty piece is the silent failure this whole mechanism is
@@ -445,6 +440,9 @@ func (s *Server) renderPieces(
 			}
 
 			partColour, partName := part.Hex, part.Name
+			if painted != "" {
+				partColour = painted
+			}
 			if part.FollowsCustomer() {
 				partColour = hex
 				partName = colour + " " + part.Name

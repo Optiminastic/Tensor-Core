@@ -17,7 +17,7 @@ func TestAMissingColourFieldTakesTheVariantColour(t *testing.T) {
 	job := gen.ProductionJob{VariantTitle: &variant}
 	older := []production.LineProp{{Name: "STEP 2 - First Name-", Value: "SINDHUSREE"}}
 
-	got := withVariantColour(older, maps, job)
+	got := withVariantColour(older, maps, job, nil)
 	args, err := personalise.MappedArgs(got, maps)
 	if err != nil {
 		t.Fatalf("an older order without the colour field still refused: %v", err)
@@ -30,12 +30,12 @@ func TestAMissingColourFieldTakesTheVariantColour(t *testing.T) {
 	}
 
 	sent := append(older, production.LineProp{Name: "STEP 1 - Colour", Value: "RED"})
-	args, _ = personalise.MappedArgs(withVariantColour(sent, maps, job), maps)
+	args, _ = personalise.MappedArgs(withVariantColour(sent, maps, job, nil), maps)
 	if args["text_color"] != `"RED"` {
 		t.Errorf("text_color = %s, want the RED the order sent", args["text_color"])
 	}
 
-	if got := withVariantColour(older, maps[:1], job); len(got) != 1 {
+	if got := withVariantColour(older, maps[:1], job, nil); len(got) != 1 {
 		t.Errorf("a product mapping no colour got one added: %v", got)
 	}
 }

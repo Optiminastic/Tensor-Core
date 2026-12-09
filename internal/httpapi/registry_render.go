@@ -198,7 +198,7 @@ func (s *Server) resolveRenderPlan(
 
 	// Past this point the product IS configured, so every failure is the
 	// order's or the configuration's and none of them fall back.
-	props = withVariantColour(props, maps, job)
+	props = withVariantColour(props, maps, job, s.nonTextVariables(ctx, template))
 	args, err := personalise.MappedArgs(props, maps)
 	if err != nil {
 		return renderPlan{}, err
@@ -322,7 +322,15 @@ func partRoleOf(job gen.ProductionJob) string {
 // Only a field whose key says colour, only when the order lacks it, and only
 // when the line names one: the variant's first option, then the job's own
 // colour column. A field the order did send is never touched.
-func withVariantColour(props []production.LineProp, maps []personalise.FieldMap, job gen.ProductionJob) []production.LineProp {
+//
+// Never a variable the file declares as true/false or a number: "swap colors"
+// says colour and is a flag, and a variant title written into it is a
+// non-empty string, which OpenSCAD reads as TRUE - the Family Crossword Frame
+// came out with its body and letters swapped. nonText holds those variables,
+// lower-cased; nil means the file could not be read and nothing is excluded.
+func withVariantColour(
+	props []production.LineProp, maps []personalise.FieldMap, job gen.ProductionJob, nonText map[string]bool,
+) []production.LineProp {
 	have := make(map[string]bool, len(props))
 	for _, p := range props {
 		if strings.TrimSpace(p.Value) != "" {
@@ -339,7 +347,8 @@ func withVariantColour(props []production.LineProp, maps []personalise.FieldMap,
 	out := props
 	for _, m := range maps {
 		key := personalise.NormaliseKey(m.PropertyKey)
-		if m.Fixed != "" || have[key] || !(strings.Contains(key, "colour") || strings.Contains(key, "color")) {
+		if m.Fixed != "" || have[key] || !(strings.Contains(key, "colour") || strings.Contains(key, "color")) ||
+			nonText[strings.ToLower(strings.TrimSpace(m.ScadVariable))] {
 			continue
 		}
 		out = append(out[:len(out):len(out)], production.LineProp{Name: m.PropertyKey, Value: colour})

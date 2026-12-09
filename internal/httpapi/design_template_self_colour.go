@@ -201,7 +201,7 @@ func (s *Server) selfColouredParts(ctx context.Context, key string) []colourPart
 			// colours somebody chose, than to print most of a product.
 			return nil
 		}
-		out = append(out, colourPart{Name: name, Hex: hex})
+		out = append(out, colourPart{Name: name, Hex: hex, FromFile: true})
 	}
 	return out
 }

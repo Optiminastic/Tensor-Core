@@ -49,6 +49,11 @@ type colourPart struct {
 	// so in as many words: "an order without a tick renders an empty tick
 	// piece, and Tensor holds a job with an empty piece."
 	Optional bool
+	// FromFile marks a piece read out of a self-coloured file's own
+	// `<PIECE>_COLOR` declaration. Its Hex is then the file's DEFAULT, and the
+	// colour the file actually paints the piece for this order wins - see
+	// paintedPieceColour.
+	FromFile bool
 }
 
 // FollowsCustomer reports whether this piece takes the colour off the order.
