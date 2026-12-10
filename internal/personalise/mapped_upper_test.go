@@ -41,3 +41,16 @@ func TestUpperAnnotation(t *testing.T) {
 		t.Fatalf("got kind %q stated=%v", a.Kind, a.KindStated)
 	}
 }
+
+// A name longer than the field fits is refused before OpenSCAD runs, with a
+// sentence naming the value, the limit and the field.
+func TestMaxRunesRefusesALongName(t *testing.T) {
+	maps := []FieldMap{{PropertyKey: "step 4 first name", ScadVariable: "name1", MaxRunes: 12}}
+	_, err := MappedArgs(lineProps("STEP 4-First Name-", "VENKATARAMANAN"), maps)
+	if err == nil || err.Error() != `"VENKATARAMANAN" is 14 characters; at most 12 fit in step 4 first name` {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := MappedArgs(lineProps("STEP 4-First Name-", "LAKSHMINARAY"), maps); err != nil {
+		t.Fatalf("twelve letters refused: %v", err)
+	}
+}

@@ -74,7 +74,16 @@ func toFieldMaps(rows []gen.ProductFieldMap) []personalise.FieldMap {
 			Optional:     !r.Required,
 			Fixed:        deref(r.FixedValue),
 			Default:      deref(r.DefaultValue),
+			MaxRunes:     maxRunesOf(r.MaxRunes),
 		})
 	}
 	return maps
+}
+
+// maxRunesOf is a stored character limit as a plain int, 0 meaning none.
+func maxRunesOf(n *int32) int {
+	if n == nil || *n < 1 {
+		return 0
+	}
+	return int(*n)
 }

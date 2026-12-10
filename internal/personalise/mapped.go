@@ -55,8 +55,9 @@ const (
 )
 
 // IsText reports whether this kind is the customer's text - quoted, and
-// limited by a character count - rather than a number.
-func (k ValueKind) IsText() bool { return k == ValueString || k == ValueUpper }
+// limited by a character count - rather than a number. The zero value is
+// text, as everywhere else ValueKind is read.
+func (k ValueKind) IsText() bool { return k == "" || k == ValueString || k == ValueUpper }
 
 // KindFor reads a stored value_type. An unrecognised one is a string, which is
 // the safe reading: it reaches the template quoted and visibly wrong rather
@@ -111,6 +112,11 @@ type FieldMap struct {
 	// Empty means "pass nothing", which is the old behaviour and still the
 	// right one for a rose the customer did not name.
 	Default string
+	// MaxRunes is how many characters this field fits, 0 for no limit. The
+	// customer's form enforces it as they type; the render enforces it too, so
+	// an order that arrives longer is refused with a sentence that names the
+	// field and the limit, rather than with the template's own assert text.
+	MaxRunes int
 	// Optional lets the order not answer this field. The variable is then not
 	// passed at all and the template's own default stands - unless Default
 	// says otherwise.
@@ -218,6 +224,9 @@ func MappedArgs(props []production.LineProp, maps []FieldMap) (map[string]string
 			return nil, &MissingFieldError{
 				PropertyKey: m.PropertyKey, ScadVariable: m.ScadVariable,
 			}
+		}
+		if n := len([]rune(value)); m.MaxRunes > 0 && m.Kind.IsText() && n > m.MaxRunes {
+			return nil, fmt.Errorf("%q is %d characters; at most %d fit in %s", value, n, m.MaxRunes, m.PropertyKey)
 		}
 		written, err := writeValue(m, value)
 		if err != nil {
