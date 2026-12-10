@@ -502,12 +502,14 @@ func (s *Server) renderPlanForJob(
 		return renderPlan{}, err
 	}
 
-	plan, err := s.resolveRenderPlan(ctx, job, props)
-	switch {
-	case err == nil:
-		return plan, nil
-	case !errors.Is(err, errNoRegistryPlan):
-		return renderPlan{}, err
+	if !plankWithCharm(job, props) {
+		plan, err := s.resolveRenderPlan(ctx, job, props)
+		switch {
+		case err == nil:
+			return plan, nil
+		case !errors.Is(err, errNoRegistryPlan):
+			return renderPlan{}, err
+		}
 	}
 
 	params, err := personalise.ParamsFromProperties(props)
@@ -516,6 +518,24 @@ func (s *Server) renderPlanForJob(
 	}
 	params = params.ForProduct(deref(job.Sku), deref(job.ProductName))
 	return plankPlan(params), nil
+}
+
+// plankWithCharm reports whether this is a Dual Name Plank family line that
+// carries a charm - which renders from the Go plank path even when the
+// registry describes its SKU.
+//
+// The shop's decision (Dec 2026): the plank, the Premium plank and the photo
+// frame are configured in the registry, but a charm keeps coming off the
+// built-in charm file (dnp_charm_joinery), which drops the hearts and fits two
+// fewer letters. One registry file per SKU cannot say "this other file when a
+// charm is chosen", and without this every charm order on a configured SKU
+// would print the heart plank with no charm pegs.
+func plankWithCharm(job gen.ProductionJob, props []production.LineProp) bool {
+	switch production.ProductFamily(deref(job.Sku), deref(job.ProductName)) {
+	case "DNP", "DNPF":
+		return personalise.CharmFromProperties(props) != ""
+	}
+	return false
 }
 
 // plankPlan is the DNP path expressed as a plan, so the renderer and the

@@ -80,8 +80,11 @@ func (s *Server) registryParts(ctx context.Context, order gen.Order, onlyCode st
 		}
 	}
 	if len(parts) == 0 {
-		if onlyCode == coupleDateCode {
+		switch onlyCode {
+		case coupleDateCode:
 			return nil, fmt.Sprintf("Order %s has no Couple Date Plank.", order.OrderNumber)
+		case duoSnapCode:
+			return nil, fmt.Sprintf("Order %s has no Duo Snap - its SKU would be T3DPS-DUO-… (DUOSNAP).", order.OrderNumber)
 		}
 		return nil, fmt.Sprintf("Order %s has nothing the registry knows how to make.", order.OrderNumber)
 	}

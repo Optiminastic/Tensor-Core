@@ -390,7 +390,7 @@ func valueKindFor(
 // Only on text. A number has no text box to overflow, and the API refuses the
 // pair.
 func limitFor(stated, declared int, valueType string) *int32 {
-	if valueType != string(personalise.ValueString) {
+	if !personalise.KindFor(valueType).IsText() {
 		return nil
 	}
 	n := stated

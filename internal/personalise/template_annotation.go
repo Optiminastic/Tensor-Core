@@ -200,6 +200,9 @@ func applyDirective(out *Annotation, word, value string) bool {
 	case "count":
 		out.Kind, out.KindStated = ValueCount, true
 		return true
+	case "upper", "caps":
+		out.Kind, out.KindStated = ValueUpper, true
+		return true
 	}
 	return false
 }

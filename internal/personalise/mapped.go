@@ -45,7 +45,18 @@ const (
 	// Resolved through CountFromWording, the same function the Go plank path
 	// uses, so the two cannot disagree about what "NO HEART" means.
 	ValueCount ValueKind = "count"
+	// ValueUpper is ValueString written in CAPITALS.
+	//
+	// The plank family's no-heart files draw a name exactly as it arrives,
+	// and the Go plank path always upper-cased it first - "Rahul" has always
+	// printed as RAHUL. A product moved into the registry keeps that by
+	// mapping its names as upper rather than string.
+	ValueUpper ValueKind = "upper"
 )
+
+// IsText reports whether this kind is the customer's text - quoted, and
+// limited by a character count - rather than a number.
+func (k ValueKind) IsText() bool { return k == ValueString || k == ValueUpper }
 
 // KindFor reads a stored value_type. An unrecognised one is a string, which is
 // the safe reading: it reaches the template quoted and visibly wrong rather
@@ -56,6 +67,8 @@ func KindFor(valueType string) ValueKind {
 		return ValueNumber
 	case ValueCount:
 		return ValueCount
+	case ValueUpper:
+		return ValueUpper
 	default:
 		return ValueString
 	}
@@ -242,6 +255,8 @@ func writeValue(m FieldMap, value string) (string, error) {
 			return "", fmt.Errorf("%s expects a count", m.ScadVariable)
 		}
 		return strconv.Itoa(n), nil
+	case ValueUpper:
+		return Quote(strings.ToUpper(value)), nil
 	default:
 		return Quote(value), nil
 	}

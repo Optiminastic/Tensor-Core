@@ -53,7 +53,7 @@ var productBuilders = map[string]productBuilder{
 	moonLampProduct:   buildMoonLamp,
 	pdnpProduct:       buildPDNPFront,
 	soulmateProduct:   buildSoulmateCombo,
-	duoSnapProduct:    buildDuoSnap,
+	duoSnapProduct:    registryBuilder(duoSnapCode),
 	registryProduct:   registryBuilder(""),
 	coupleDateProduct: registryBuilder(coupleDateCode),
 	// Typed values: the stored line is the whole order (manualOrder).

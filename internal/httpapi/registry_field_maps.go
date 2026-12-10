@@ -60,7 +60,7 @@ type fieldMapWriteRequest struct {
 		// "count" reads a number out of the storefront's WORDING - "1 RED
 		// HEART" is 1 - which is the only way a heart option can feed a
 		// numeric variable. See personalise.ValueCount.
-		ValueType string `json:"value_type" binding:"required,oneof=string number count"`
+		ValueType string `json:"value_type" binding:"required,oneof=string number count upper"`
 		// Absent means required, so a caller written before optional fields
 		// existed keeps the behaviour it was written against.
 		Optional bool `json:"optional"`
