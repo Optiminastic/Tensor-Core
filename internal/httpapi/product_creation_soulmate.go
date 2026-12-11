@@ -179,7 +179,7 @@ func (s *Server) renderComboPart(ctx context.Context, order gen.Order, p comboPa
 		PersonalisationProperties: propertiesJSON(p.line.Properties),
 		Colours:                   []byte("[]"),
 	}
-	plan, err := s.resolveRenderPlan(ctx, job, p.line.Properties)
+	plan, err := s.planForLine(ctx, job, p.line.Properties)
 	if err != nil {
 		return nil, err
 	}

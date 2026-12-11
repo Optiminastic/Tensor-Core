@@ -94,6 +94,14 @@ type manualFieldDTO struct {
 	Default   string   `json:"default"`
 	MaxRunes  *int32   `json:"max_runes"`
 	Parts     []string `json:"parts"`
+	// Options, when set, are the only values this field takes, shown as one
+	// choice instead of a text box.
+	Options []manualOptionDTO `json:"options,omitempty"`
+}
+
+type manualOptionDTO struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
 // manualFieldsFor is every field this SKU's printed parts take, once each,
@@ -134,6 +142,7 @@ func (s *Server) manualFieldsFor(c *gin.Context, sku string) (gen.Product, []man
 			})
 		}
 	}
+	plankHeartChoice(sku, fields)
 	return product, fields, true
 }
 
@@ -207,6 +216,14 @@ func (s *Server) manualLine(
 	var props []production.LineProp
 	for _, f := range fields {
 		v := byKey[personalise.NormaliseKey(f.Key)]
+		if len(f.Options) > 0 {
+			prop, problem := chosenOption(f, v)
+			if problem != "" {
+				return production.LineItem{}, problem
+			}
+			props = append(props, prop)
+			continue
+		}
 		if len([]rune(v)) > maxManualValue {
 			return production.LineItem{}, fmt.Sprintf("%s is too long.", f.Key)
 		}
@@ -233,7 +250,7 @@ func (s *Server) manualLine(
 			VariantTitle: line.VariantTitle, PersonalisationProperties: propertiesJSON(props),
 			Colours: []byte("[]"),
 		}
-		if _, err := s.resolveRenderPlan(c.Request.Context(), job, props); err != nil {
+		if _, err := s.planForLine(c.Request.Context(), job, props); err != nil {
 			if errors.Is(err, errNoRegistryPlan) {
 				return production.LineItem{}, fmt.Sprintf("The registry cannot make %s yet: %v.", sku, err)
 			}
@@ -292,4 +309,51 @@ func (s *Server) startManual(c *gin.Context, brand, variant string, line []byte)
 func manualOrder(b gen.ProductCreationBuild) gen.Order {
 	brand := b.BrandSlug
 	return gen.Order{OrderNumber: b.OrderNumber, BrandSlug: &brand, LineItems: b.ManualLine}
+}
+
+// charmChoice is the heart choice's value for "a charm instead of hearts".
+const charmChoice = "charm"
+
+// plankHeartChoice turns a Dual Name Plank's heart count into one choice:
+// 0 hearts, 1 heart (right-hand end), 2 hearts (both ends) or a charm (the
+// peg pair at the right-hand end, no hearts). A charm is not a number of
+// hearts - it is a different file (dnp_charm_joinery) - so it cannot be typed
+// into the count, and the plank is offered exactly as the storefront sells it.
+func plankHeartChoice(sku string, fields []manualFieldDTO) {
+	if production.ProductFamily(sku, "") != "DNP" {
+		return
+	}
+	for i, f := range fields {
+		if f.Variable != "side_hearts" {
+			continue
+		}
+		fields[i].Required = true
+		fields[i].Default = "0"
+		fields[i].Options = []manualOptionDTO{
+			{Value: "0", Label: "0 hearts"},
+			{Value: "1", Label: "1 heart"},
+			{Value: "2", Label: "2 hearts"},
+			{Value: charmChoice, Label: "Charm"},
+		}
+	}
+}
+
+// chosenOption is a choice field's answer as the order line property an
+// order would carry: a heart count under the field's own name, or, for the
+// charm, the storefront's "Charm" property that sends the line to the
+// charm file.
+func chosenOption(f manualFieldDTO, value string) (production.LineProp, string) {
+	if value == "" {
+		value = f.Default
+	}
+	for _, o := range f.Options {
+		if !strings.EqualFold(o.Value, value) {
+			continue
+		}
+		if o.Value == charmChoice {
+			return production.LineProp{Name: "Charm", Value: "Charm"}, ""
+		}
+		return production.LineProp{Name: f.Key, Value: o.Value}, ""
+	}
+	return production.LineProp{}, fmt.Sprintf("Choose one of the options for %s.", f.Key)
 }

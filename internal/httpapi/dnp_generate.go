@@ -502,22 +502,34 @@ func (s *Server) renderPlanForJob(
 		return renderPlan{}, err
 	}
 
-	if !plankWithCharm(job, props) {
-		plan, err := s.resolveRenderPlan(ctx, job, props)
-		switch {
-		case err == nil:
-			return plan, nil
-		case !errors.Is(err, errNoRegistryPlan):
-			return renderPlan{}, err
-		}
+	plan, err := s.planForLine(ctx, job, props)
+	if !errors.Is(err, errNoRegistryPlan) {
+		return plan, err
 	}
+	return builtInPlankPlan(job, props)
+}
 
+// planForLine is the plan for one line, as every path that renders a line
+// decides it - an order's job, a Product Creation build, a manual build: a
+// plank with a charm comes off the built-in charm file, anything else off the
+// registry. errNoRegistryPlan means the registry does not describe it.
+func (s *Server) planForLine(
+	ctx context.Context, job gen.ProductionJob, props []production.LineProp,
+) (renderPlan, error) {
+	if plankWithCharm(job, props) {
+		return builtInPlankPlan(job, props)
+	}
+	return s.resolveRenderPlan(ctx, job, props)
+}
+
+// builtInPlankPlan is the Go plank path: the heart or charm file chosen from
+// what the line says.
+func builtInPlankPlan(job gen.ProductionJob, props []production.LineProp) (renderPlan, error) {
 	params, err := personalise.ParamsFromProperties(props)
 	if err != nil {
 		return renderPlan{}, err
 	}
-	params = params.ForProduct(deref(job.Sku), deref(job.ProductName))
-	return plankPlan(params), nil
+	return plankPlan(params.ForProduct(deref(job.Sku), deref(job.ProductName))), nil
 }
 
 // plankWithCharm reports whether this is a Dual Name Plank family line that
