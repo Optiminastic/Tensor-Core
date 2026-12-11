@@ -100,6 +100,8 @@ type sheetPhoto struct {
 	label string
 	// img is an uploaded photo, already in hand; url is then empty.
 	img image.Image
+	// key is its place in the run, which names it to the editor.
+	key string
 }
 
 // sheetSummary rides back in the X-Photo-Sheet header, so the page can say
@@ -221,8 +223,11 @@ func (s *Server) customPhotoSheet(c *gin.Context) {
 	case len(numbers) > maxSheetOrders:
 		detail(c, http.StatusUnprocessableEntity, fmt.Sprintf("At most %d orders at a time.", maxSheetOrders))
 		return
-	case format != "png" && format != "pdf":
-		detail(c, http.StatusUnprocessableEntity, "Format must be one of: png, pdf.")
+	case format != "png" && format != "pdf" && format != "layout" && format != "tile":
+		detail(c, http.StatusUnprocessableEntity, "Format must be one of: png, pdf, layout, tile.")
+		return
+	case format == "tile" && strings.TrimSpace(req.key) == "":
+		detail(c, http.StatusUnprocessableEntity, "Choose the photo to show.")
 		return
 	}
 	slug, ok := brandSlugParam(c)
@@ -237,7 +242,12 @@ func (s *Server) customPhotoSheet(c *gin.Context) {
 	if len(numbers) == 0 {
 		numbers = req.uploads[0].orders
 	}
-	s.answerPhotoSheet(c, photoSheetJob{photos: photos, skipped: skipped, format: format, numbers: numbers})
+	job := photoSheetJob{photos: photos, skipped: skipped, format: format, numbers: numbers, adjust: req.adjust}
+	if format == "tile" {
+		s.answerPhotoTile(c, job, req.key)
+		return
+	}
+	s.answerPhotoSheet(c, job)
 }
 
 // photoRulesResolver looks each SKU up once per request: the registry's
@@ -303,6 +313,9 @@ func (s *Server) sheetPhotos(
 	for _, order := range uploadOrders {
 		add(order)
 	}
+	for i := range photos {
+		photos[i].key = strconv.Itoa(i)
+	}
 	return photos, skipped, nil
 }
 
@@ -311,6 +324,7 @@ type photoSheetJob struct {
 	skipped []string
 	format  string
 	numbers []string
+	adjust  map[string]photosheet.Adjust
 }
 
 // answerPhotoSheet downloads the photos, lays them out and sends the file.
@@ -320,7 +334,7 @@ func (s *Server) answerPhotoSheet(c *gin.Context, job photoSheetJob) {
 			"These orders hold %d photos; at most %d at a time.", len(job.photos), maxSheetPhotos))
 		return
 	}
-	items, failed := downloadSheetPhotos(c.Request.Context(), job.photos)
+	items, failed := downloadSheetPhotos(c.Request.Context(), job.photos, job.adjust)
 	skipped := append(job.skipped, failed...)
 	if len(items) == 0 {
 		msg := "No photos to print."
@@ -333,6 +347,10 @@ func (s *Server) answerPhotoSheet(c *gin.Context, job photoSheetJob) {
 	sheets, err := photosheet.Layout(items)
 	if err != nil {
 		detail(c, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if job.format == "layout" {
+		answerSheetLayout(c, sheets)
 		return
 	}
 	out, contentType, err := renderPhotoSheets(sheets, job.format)
@@ -379,7 +397,11 @@ var sheetPhotoClient = &http.Client{
 // downloadSheetPhotos fetches each distinct photo once, all of them at once
 // under the connection cap (photo_fetch_parallel.go). A photo that cannot be
 // fetched is left out and named, rather than failing the run.
-func downloadSheetPhotos(ctx context.Context, photos []sheetPhoto) ([]photosheet.Item, []string) {
+//
+// adjust carries the operator's edits onto each photo by its key.
+func downloadSheetPhotos(
+	ctx context.Context, photos []sheetPhoto, adjust map[string]photosheet.Adjust,
+) ([]photosheet.Item, []string) {
 	images := map[string]image.Image{}
 	problems := map[string]string{}
 	var mu sync.Mutex
@@ -416,7 +438,10 @@ func downloadSheetPhotos(ctx context.Context, photos []sheetPhoto) ([]photosheet
 			failed = append(failed, p.label+": "+problems[p.url])
 			continue
 		}
-		items = append(items, photosheet.Item{Image: img, WMM: p.spec.w, HMM: p.spec.h, Circle: p.spec.circle, Label: p.label})
+		items = append(items, photosheet.Item{
+			Image: img, WMM: p.spec.w, HMM: p.spec.h, Circle: p.spec.circle, Label: p.label,
+			Key: p.key, Adjust: adjust[p.key],
+		})
 	}
 	return items, failed
 }

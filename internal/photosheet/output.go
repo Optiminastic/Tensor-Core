@@ -27,7 +27,7 @@ func PreviewPNG(sheets []Sheet, dpi float64) ([]byte, error) {
 		pages[i] = s.Render(dpi, true)
 	}
 	pw, ph := pages[0].Bounds().Dx(), pages[0].Bounds().Dy()
-	gutter := max(8, pw/20)
+	gutter := previewGutter(pw)
 	out := image.NewRGBA(image.Rect(0, 0, gutter+len(pages)*(pw+gutter), ph+2*gutter))
 	draw.Draw(out, out.Bounds(), image.NewUniform(color.RGBA{0xd9, 0xd9, 0xd9, 0xff}), image.Point{}, draw.Src)
 	for i, pg := range pages {
@@ -39,6 +39,9 @@ func PreviewPNG(sheets []Sheet, dpi float64) ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
+
+// previewGutter is the grey between and around the preview's pages.
+func previewGutter(pageW int) int { return max(8, pageW/20) }
 
 // PDF is the print file: one A4 page per sheet, each the sheet as a JPEG at
 // dpi with the cut lines round every square photo drawn on top as vectors,

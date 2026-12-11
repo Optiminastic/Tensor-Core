@@ -67,6 +67,7 @@ func mmRect(r mmRectF, k float64) image.Rectangle {
 
 // photoTile is the photo at w x h pixels: the centre of the photo, cut to
 // the shape (a cover fit, nothing stretched), round and ringed for a sticker.
+// Adjust moves and zooms the cut.
 func photoTile(it Item, w, h int) *image.RGBA {
 	tile := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.Draw(tile, tile.Bounds(), image.White, image.Point{}, draw.Src)
@@ -81,8 +82,11 @@ func photoTile(it Item, w, h int) *image.RGBA {
 	if iw/ih > aspect {
 		cw, ch = ih*aspect, ih
 	}
-	photoframe.Resample(tile, tile.Bounds(), src,
-		float64(b.Min.X)+(iw-cw)/2, float64(b.Min.Y)+(ih-ch)/2, cw, ch)
+	zoom := clamp(it.Adjust.Zoom, 1, MaxZoom)
+	cw, ch = cw/zoom, ch/zoom
+	x0 := float64(b.Min.X) + (iw-cw)/2*(1-clamp(it.Adjust.X, -1, 1))
+	y0 := float64(b.Min.Y) + (ih-ch)/2*(1-clamp(it.Adjust.Y, -1, 1))
+	photoframe.Resample(tile, tile.Bounds(), src, x0, y0, cw, ch)
 	if it.Circle {
 		roundOff(tile, RingMM/it.WMM*float64(w))
 	}
@@ -174,4 +178,47 @@ func outline(dst *image.RGBA, r image.Rectangle) {
 	} {
 		draw.Draw(dst, side.Intersect(dst.Bounds()), u, image.Point{}, draw.Src)
 	}
+}
+
+// clamp is v within lo..hi; 0 for a zoom means 1, which lo already gives.
+func clamp(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }
+
+// Tile is one photo alone, as it prints in its box, at dpi: what the
+// operator's editor shows while they move it.
+func Tile(it Item, dpi float64) *image.RGBA {
+	k := dpi / 25.4
+	return photoTile(it, px(it.WMM, k), px(it.HMM, k))
+}
+
+// PreviewBox is where a photo's box lands in PreviewPNG, in pixels.
+type PreviewBox struct {
+	Key     string `json:"key"`
+	Label   string `json:"label"`
+	Sheet   int    `json:"sheet"`
+	Left    int    `json:"left"`
+	Top     int    `json:"top"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	Rotated bool   `json:"rotated"`
+	Circle  bool   `json:"circle"`
+}
+
+// PreviewBoxes are the photo boxes of PreviewPNG(sheets, dpi), and that
+// picture's size, so a page can make each box clickable.
+func PreviewBoxes(sheets []Sheet, dpi float64) (width, height int, boxes []PreviewBox) {
+	k := dpi / 25.4
+	pw, ph := px(PageW, k), px(PageH, k)
+	gutter := previewGutter(pw)
+	for i, s := range sheets {
+		at := image.Pt(gutter+i*(pw+gutter), gutter)
+		for _, p := range s.Photos {
+			photoR, _ := p.rects()
+			r := mmRect(photoR, k).Add(at)
+			boxes = append(boxes, PreviewBox{
+				Key: p.Key, Label: p.Label, Sheet: i, Left: r.Min.X, Top: r.Min.Y,
+				Width: r.Dx(), Height: r.Dy(), Rotated: p.Rotated, Circle: p.Circle,
+			})
+		}
+	}
+	return gutter + len(sheets)*(pw+gutter), ph + 2*gutter, boxes
 }

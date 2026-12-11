@@ -13,6 +13,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"io"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/Optiminastic/tensor-core/internal/db/gen"
 	"github.com/Optiminastic/tensor-core/internal/photoframe"
+	"github.com/Optiminastic/tensor-core/internal/photosheet"
 )
 
 const (
@@ -50,6 +52,10 @@ type sheetRequest struct {
 	numbers string
 	format  string
 	uploads []sheetUpload
+	// adjust is the operator's edits by photo key; key picks one photo
+	// for format=tile.
+	adjust map[string]photosheet.Adjust
+	key    string
 }
 
 // readSheetRequest reads either request shape. problem is the refusal to
@@ -59,16 +65,26 @@ func readSheetRequest(c *gin.Context) (sheetRequest, string) {
 		var body struct {
 			OrderNumber  string `json:"order_number"`
 			OrderNumbers string `json:"order_numbers"`
-			Format       string `json:"format"`
+			Format       string                       `json:"format"`
+			Adjust       map[string]photosheet.Adjust `json:"adjust"`
+			Key          string                       `json:"key"`
 		}
 		_ = c.ShouldBindJSON(&body)
-		return sheetRequest{numbers: body.OrderNumbers + "," + body.OrderNumber, format: body.Format}, ""
+		return sheetRequest{
+			numbers: body.OrderNumbers + "," + body.OrderNumber, format: body.Format,
+			adjust: body.Adjust, key: body.Key,
+		}, ""
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSheetFormBytes)
 	if err := c.Request.ParseMultipartForm(32 << 20); err != nil {
 		return sheetRequest{}, "The uploaded photos could not be read; send fewer or smaller photos."
 	}
-	req := sheetRequest{numbers: c.PostForm("order_numbers"), format: c.PostForm("format")}
+	req := sheetRequest{numbers: c.PostForm("order_numbers"), format: c.PostForm("format"), key: c.PostForm("key")}
+	if raw := c.PostForm("adjust"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &req.adjust); err != nil {
+			return sheetRequest{}, "The photo adjustments could not be read."
+		}
+	}
 	for i := 0; i < maxSheetUploads+1; i++ {
 		header, err := c.FormFile("image_" + strconv.Itoa(i))
 		if err != nil {

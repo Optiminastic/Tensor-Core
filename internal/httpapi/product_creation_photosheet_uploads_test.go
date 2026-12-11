@@ -17,6 +17,7 @@ import (
 
 	"github.com/Optiminastic/tensor-core/internal/auth"
 	"github.com/Optiminastic/tensor-core/internal/db/gen"
+	"github.com/Optiminastic/tensor-core/internal/photosheet"
 	"github.com/Optiminastic/tensor-core/internal/production"
 )
 
@@ -58,10 +59,20 @@ func TestAnUploadForAnOrderWithNoPhotoProductIsNamed(t *testing.T) {
 // sheetForm is a multipart custom photo request: one PNG per entry of orders.
 func sheetForm(t *testing.T, path, token, typed string, orders []string, data []byte) *http.Request {
 	t.Helper()
+	return sheetFormWith(t, path, token, map[string]string{"order_numbers": typed}, orders, data)
+}
+
+// sheetFormWith is sheetForm with any fields; format defaults to png.
+func sheetFormWith(t *testing.T, path, token string, fields map[string]string, orders []string, data []byte) *http.Request {
+	t.Helper()
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-	_ = w.WriteField("order_numbers", typed)
-	_ = w.WriteField("format", "png")
+	if fields["format"] == "" {
+		fields["format"] = "png"
+	}
+	for k, v := range fields {
+		_ = w.WriteField(k, v)
+	}
 	for i, o := range orders {
 		part, err := w.CreateFormFile("image_"+strconv.Itoa(i), "upload.png")
 		if err != nil {
@@ -112,6 +123,34 @@ func TestIntegrationAnUploadedPhotoPrintsForTheOrdersItNames(t *testing.T) {
 	}
 	if sum.Photos != 2 || len(sum.Skipped) != 1 || !strings.Contains(sum.Skipped[0], "no order 999999") {
 		t.Fatalf("summary = %+v", sum)
+	}
+
+	// The editor: where each box is, then one photo alone, with an edit.
+	rr = httptest.NewRecorder()
+	router.ServeHTTP(rr, sheetFormWith(t, path, token, map[string]string{"format": "layout"}, []string{magnetNo + "," + crosswordNo}, png.Bytes()))
+	var layout struct {
+		Width, Height int
+		Boxes         []photosheet.PreviewBox
+	}
+	if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &layout) != nil || len(layout.Boxes) != 2 || layout.Width == 0 {
+		t.Fatalf("layout = %d %s", rr.Code, rr.Body.String())
+	}
+	rr = httptest.NewRecorder()
+	router.ServeHTTP(rr, sheetFormWith(t, path, token, map[string]string{
+		"format": "tile", "key": layout.Boxes[0].Key, "adjust": `{"` + layout.Boxes[0].Key + `":{"x":0.5,"zoom":2}}`,
+	}, []string{magnetNo + "," + crosswordNo}, png.Bytes()))
+	if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("tile = %d %s", rr.Code, rr.Body.String())
+	}
+	rr = httptest.NewRecorder()
+	router.ServeHTTP(rr, sheetFormWith(t, path, token, map[string]string{"format": "tile", "key": "99"}, []string{magnetNo}, png.Bytes()))
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("unknown tile = %d %s", rr.Code, rr.Body.String())
+	}
+	rr = httptest.NewRecorder()
+	router.ServeHTTP(rr, sheetFormWith(t, path, token, map[string]string{"format": "pdf", "adjust": "{nope"}, []string{magnetNo}, png.Bytes()))
+	if rr.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad adjust = %d %s", rr.Code, rr.Body.String())
 	}
 
 	rr = httptest.NewRecorder()

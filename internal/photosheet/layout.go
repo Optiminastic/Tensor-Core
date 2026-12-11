@@ -41,7 +41,25 @@ type Item struct {
 	Circle bool
 	// Label is printed small under the photo: whose it is.
 	Label string
+	// Key names the photo to the operator's editor; it is not printed.
+	Key string
+	// Adjust moves and zooms the photo inside its box.
+	Adjust Adjust
 }
+
+// Adjust is how the operator moved a photo inside its box. X and Y run from
+// -1 to 1: 0 is the centred cover fit, +1 moves the picture as far right (or
+// down) as the crop allows, showing its left (or top) edge. Zoom is 1 or
+// more; 0 means 1. Zooming in is what makes room to move a photo whose shape
+// already matches its box.
+type Adjust struct {
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+	Zoom float64 `json:"zoom"`
+}
+
+// MaxZoom bounds Adjust.Zoom: past it a phone photo prints visibly soft.
+const MaxZoom = 4.0
 
 // Placed is an item where it lands on its sheet. X, Y are the top-left of
 // the photo in millimetres from the top-left of the page. Rotated means it
