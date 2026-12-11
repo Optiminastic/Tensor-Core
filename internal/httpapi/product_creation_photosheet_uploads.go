@@ -63,8 +63,8 @@ type sheetRequest struct {
 func readSheetRequest(c *gin.Context) (sheetRequest, string) {
 	if !strings.HasPrefix(c.ContentType(), "multipart/") {
 		var body struct {
-			OrderNumber  string `json:"order_number"`
-			OrderNumbers string `json:"order_numbers"`
+			OrderNumber  string                       `json:"order_number"`
+			OrderNumbers string                       `json:"order_numbers"`
 			Format       string                       `json:"format"`
 			Adjust       map[string]photosheet.Adjust `json:"adjust"`
 			Key          string                       `json:"key"`
