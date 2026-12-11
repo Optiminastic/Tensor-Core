@@ -62,7 +62,7 @@ func TestOrderPhotosTakesEveryPhotoOncePerCopy(t *testing.T) {
 		sheetLine("DNPF-GLD", 1, "LEFT PHOTO", "https://x/c.jpg"),
 	}
 	raw, _ := json.Marshal(lines)
-	photos, skipped := orderPhotos(gen.Order{OrderNumber: "T3DPS-116894", LineItems: raw}, builtinRulesForSKU)
+	photos, skipped := orderPhotos(gen.Order{OrderNumber: "T3DPS-116894", LineItems: raw}, builtinRulesForSKU, nil)
 	if len(photos) != 3 || photos[0].url != "https://x/a.jpg" || photos[2].url != "https://x/b.jpg" {
 		t.Fatalf("photos = %+v", photos)
 	}

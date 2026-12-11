@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/Optiminastic/tensor-core/internal/db/gen"
@@ -97,6 +98,8 @@ type sheetPhoto struct {
 	url   string
 	spec  photoSpec
 	label string
+	// img is an uploaded photo, already in hand; url is then empty.
+	img image.Image
 }
 
 // sheetSummary rides back in the X-Photo-Sheet header, so the page can say
@@ -135,7 +138,10 @@ func shortOrder(number string) string {
 
 // orderPhotos are the photos one order contributes, and why any of its photo
 // lines contributes none.
-func orderPhotos(order gen.Order, rulesFor photoRulesFor) (photos []sheetPhoto, skipped []string) {
+//
+// uploads, when any, replace the photos of every photo line: the customer's
+// own links are not used, and a line with no link prints the uploads too.
+func orderPhotos(order gen.Order, rulesFor photoRulesFor, uploads []sheetUpload) (photos []sheetPhoto, skipped []string) {
 	var lines []production.LineItem
 	if err := jsonUnmarshalLines(order.LineItems, &lines); err != nil {
 		return nil, []string{order.OrderNumber + ": the line items could not be read"}
@@ -153,6 +159,10 @@ func orderPhotos(order gen.Order, rulesFor photoRulesFor) (photos []sheetPhoto, 
 			skipped = append(skipped, order.OrderNumber+": "+problem)
 			continue
 		}
+		if len(uploads) > 0 {
+			photos = append(photos, uploadedPhotos(order, sku, li.Quantity, spec, uploads)...)
+			continue
+		}
 		urls := linePhotoURLs(li)
 		if len(urls) == 0 {
 			skipped = append(skipped, order.OrderNumber+": "+sku+" carries no photo")
@@ -168,29 +178,44 @@ func orderPhotos(order gen.Order, rulesFor photoRulesFor) (photos []sheetPhoto, 
 			}
 		}
 	}
+	if len(uploads) > 0 && len(photos) == 0 && len(skipped) == 0 {
+		skipped = append(skipped, order.OrderNumber+": the uploaded photo was not used - no DuoSnap, fridge magnet, crossword or social sticker in it")
+	}
 	return photos, skipped
 }
 
-func (s *Server) customPhotoSheet(c *gin.Context) {
-	var req struct {
-		OrderNumber  string `json:"order_number"`
-		OrderNumbers string `json:"order_numbers"`
-		Format       string `json:"format"`
+// uploadedPhotos are a line's prints from uploaded photos: each upload once
+// per copy bought, at the line's size.
+func uploadedPhotos(order gen.Order, sku string, quantity int, spec photoSpec, uploads []sheetUpload) []sheetPhoto {
+	var out []sheetPhoto
+	for copyN := 0; copyN < max(1, quantity); copyN++ {
+		for _, up := range uploads {
+			label := shortOrder(order.OrderNumber) + " " + sku + " upload " + strconv.Itoa(up.n)
+			out = append(out, sheetPhoto{img: up.img, spec: spec, label: label})
+		}
 	}
-	_ = c.ShouldBindJSON(&req)
+	return out
+}
+
+func (s *Server) customPhotoSheet(c *gin.Context) {
 	// The server's write timeout (HTTP_WRITE_TIMEOUT_SECONDS, 60 s) is shorter
 	// than downloading a big run of photos from the slow photo host. Hitting
 	// it closed the connection AS the finished sheets went out: Tensor logged
 	// a 200 after 81 s and the page said it could not reach Tensor-Core. This
 	// route alone gets four minutes, matching the frontend proxy's limit.
 	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(4 * time.Minute))
-	numbers := parseOrderNumbers(req.OrderNumbers + "," + req.OrderNumber)
-	format := strings.ToLower(strings.TrimSpace(req.Format))
+	req, problem := readSheetRequest(c)
+	if problem != "" {
+		detail(c, http.StatusUnprocessableEntity, problem)
+		return
+	}
+	numbers := parseOrderNumbers(req.numbers)
+	format := strings.ToLower(strings.TrimSpace(req.format))
 	if format == "" {
 		format = "png"
 	}
 	switch {
-	case len(numbers) == 0:
+	case len(numbers) == 0 && len(req.uploads) == 0:
 		detail(c, http.StatusUnprocessableEntity, "Enter the order numbers, separated by commas.")
 		return
 	case len(numbers) > maxSheetOrders:
@@ -204,10 +229,13 @@ func (s *Server) customPhotoSheet(c *gin.Context) {
 	if !ok || !s.brandMustExist(c, slug) {
 		return
 	}
-	photos, skipped, err := s.sheetPhotos(c.Request.Context(), slug, numbers)
+	photos, skipped, err := s.sheetPhotos(c.Request.Context(), slug, numbers, req.uploads)
 	if err != nil {
 		detail(c, http.StatusInternalServerError, "Could not read the orders.")
 		return
+	}
+	if len(numbers) == 0 {
+		numbers = req.uploads[0].orders
 	}
 	s.answerPhotoSheet(c, photoSheetJob{photos: photos, skipped: skipped, format: format, numbers: numbers})
 }
@@ -236,10 +264,29 @@ func (s *Server) photoRulesResolver(ctx context.Context) photoRulesFor {
 }
 
 // sheetPhotos finds the orders and gathers their photos.
-func (s *Server) sheetPhotos(ctx context.Context, slug string, numbers []string) ([]sheetPhoto, []string, error) {
-	var photos []sheetPhoto
-	var skipped []string
+// Orders named beside an uploaded photo join the run after the typed ones.
+func (s *Server) sheetPhotos(
+	ctx context.Context, slug string, numbers []string, uploads []sheetUpload,
+) ([]sheetPhoto, []string, error) {
+	uploadOrders, uploaded, skipped, err := s.uploadsByOrder(ctx, slug, uploads)
+	if err != nil {
+		return nil, nil, err
+	}
 	rulesFor := s.photoRulesResolver(ctx)
+	var photos []sheetPhoto
+	done := map[uuid.UUID]bool{}
+	add := func(order gen.Order) {
+		if done[order.ID] {
+			return
+		}
+		done[order.ID] = true
+		p, sk := orderPhotos(order, rulesFor, uploaded[order.ID])
+		if len(p) == 0 && len(sk) == 0 {
+			sk = []string{order.OrderNumber + ": no DuoSnap, fridge magnet, crossword or social sticker in it"}
+		}
+		photos = append(photos, p...)
+		skipped = append(skipped, sk...)
+	}
 	for _, n := range numbers {
 		order, err := s.store.Q.FindOrderByNumberForBrand(ctx, gen.FindOrderByNumberForBrandParams{
 			BrandSlug: &slug, Number: n,
@@ -251,12 +298,10 @@ func (s *Server) sheetPhotos(ctx context.Context, slug string, numbers []string)
 		if err != nil {
 			return nil, nil, err
 		}
-		p, sk := orderPhotos(order, rulesFor)
-		if len(p) == 0 && len(sk) == 0 {
-			sk = []string{order.OrderNumber + ": no DuoSnap, fridge magnet, crossword or social sticker in it"}
-		}
-		photos = append(photos, p...)
-		skipped = append(skipped, sk...)
+		add(order)
+	}
+	for _, order := range uploadOrders {
+		add(order)
 	}
 	return photos, skipped, nil
 }
@@ -342,7 +387,7 @@ func downloadSheetPhotos(ctx context.Context, photos []sheetPhoto) ([]photosheet
 	g.SetLimit(photoConnections)
 	seen := map[string]bool{}
 	for _, p := range photos {
-		if seen[p.url] {
+		if p.img != nil || seen[p.url] {
 			continue
 		}
 		seen[p.url] = true
@@ -363,7 +408,10 @@ func downloadSheetPhotos(ctx context.Context, photos []sheetPhoto) ([]photosheet
 	var items []photosheet.Item
 	var failed []string
 	for _, p := range photos {
-		img, ok := images[p.url]
+		img, ok := p.img, p.img != nil
+		if !ok {
+			img, ok = images[p.url]
+		}
 		if !ok {
 			failed = append(failed, p.label+": "+problems[p.url])
 			continue
