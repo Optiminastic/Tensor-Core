@@ -51,7 +51,7 @@ func (s *Server) registerProductCreation(r *gin.Engine) {
 	g.GET("/builds/:id/parts/:part", read, s.productBuildPart)
 	g.POST("/soulmate-combo/builds", read, s.startSoulmateBuild)
 	g.POST("/duo-snap/builds", read, s.startRegistryBuild(duoSnapProduct, duoSnapCode))
-	g.POST("/registry/builds", read, s.startRegistryBuild(registryProduct, ""))
+	g.POST("/registry/builds", read, s.startOrderRegistryBuild)
 	g.POST("/couple-date-plank/builds", read, s.startRegistryBuild(coupleDateProduct, coupleDateCode))
 	g.POST("/pdnp-front-text/builds", read, s.startPDNPBuild)
 	g.POST("/custom-photo", read, s.customPhotoSheet)
@@ -62,16 +62,27 @@ type productCreationRequest struct {
 	OrderNumber string `json:"order_number"`
 	// Format is the file wanted; the first of the product's formats when empty.
 	Format string `json:"format"`
+	// ProductCode limits a registry build to one registry product.
+	ProductCode string `json:"product_code"`
 }
 
 // productCreationOrder reads the request and finds its order, answering the
 // caller itself and returning false when it cannot. formats lists what the
 // product makes, the default first.
 func (s *Server) productCreationOrder(c *gin.Context, formats []string) (gen.Order, string, bool) {
+	order, req, ok := s.productCreationOrderRequest(c, formats)
+	return order, req.Format, ok
+}
+
+// productCreationOrderRequest is productCreationOrder with the whole request,
+// its Format resolved.
+func (s *Server) productCreationOrderRequest(
+	c *gin.Context, formats []string,
+) (gen.Order, productCreationRequest, bool) {
 	var req productCreationRequest
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.OrderNumber) == "" {
 		detail(c, http.StatusUnprocessableEntity, "Enter the order number.")
-		return gen.Order{}, "", false
+		return gen.Order{}, req, false
 	}
 	format := strings.ToLower(strings.TrimSpace(req.Format))
 	if format == "" {
@@ -79,11 +90,11 @@ func (s *Server) productCreationOrder(c *gin.Context, formats []string) (gen.Ord
 	}
 	if !slices.Contains(formats, format) {
 		detail(c, http.StatusUnprocessableEntity, "Format must be one of: "+strings.Join(formats, ", ")+".")
-		return gen.Order{}, "", false
+		return gen.Order{}, req, false
 	}
 	slug, ok := brandSlugParam(c)
 	if !ok || !s.brandMustExist(c, slug) {
-		return gen.Order{}, "", false
+		return gen.Order{}, req, false
 	}
 	number := strings.TrimSpace(req.OrderNumber)
 	order, err := s.store.Q.FindOrderByNumberForBrand(c.Request.Context(), gen.FindOrderByNumberForBrandParams{
@@ -91,13 +102,14 @@ func (s *Server) productCreationOrder(c *gin.Context, formats []string) (gen.Ord
 	})
 	if isNoRows(err) {
 		detail(c, http.StatusNotFound, fmt.Sprintf("No order %s for this brand.", number))
-		return gen.Order{}, "", false
+		return gen.Order{}, req, false
 	}
 	if err != nil {
 		detail(c, http.StatusInternalServerError, "Could not read the order.")
-		return gen.Order{}, "", false
+		return gen.Order{}, req, false
 	}
-	return order, format, true
+	req.Format = format
+	return order, req, true
 }
 
 // jsonUnmarshalLines reads an order's line items.

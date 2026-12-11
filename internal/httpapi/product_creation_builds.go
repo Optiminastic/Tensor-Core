@@ -261,7 +261,7 @@ func (w *ProductBuildWorker) Work(ctx context.Context, job *river.Job[production
 
 func (w *ProductBuildWorker) build(ctx context.Context, b gen.ProductCreationBuild) (string, string, error) {
 	s := w.server
-	builder, ok := productBuilders[b.Product]
+	builder, ok := builderFor(b.Product)
 	if !ok {
 		return "", "", fmt.Errorf("Tensor does not know how to build %q", b.Product)
 	}

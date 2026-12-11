@@ -81,10 +81,14 @@ func (s *Server) registryParts(ctx context.Context, order gen.Order, onlyCode st
 	}
 	if len(parts) == 0 {
 		switch onlyCode {
+		case "":
 		case coupleDateCode:
 			return nil, fmt.Sprintf("Order %s has no Couple Date Plank.", order.OrderNumber)
 		case duoSnapCode:
 			return nil, fmt.Sprintf("Order %s has no Duo Snap - its SKU would be T3DPS-DUO-… (DUOSNAP).", order.OrderNumber)
+		default:
+			return nil, fmt.Sprintf("Order %s has no %s - none of its items has a SKU of that registry product.",
+				order.OrderNumber, onlyCode)
 		}
 		return nil, fmt.Sprintf("Order %s has nothing the registry knows how to make.", order.OrderNumber)
 	}
@@ -175,4 +179,52 @@ func zipParts(orderNumber string, parts []builtPart) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// registryCodePrefix marks a build of one registry product from an order:
+// the build's product is "reg:" and the product code, so the worker knows
+// which product to make and a build of one product is not mistaken for a
+// build of the whole order.
+const registryCodePrefix = "reg:"
+
+// maxRegistryCodeLen keeps "reg:" + code inside the build's 32-character
+// product column.
+const maxRegistryCodeLen = 28
+
+// startOrderRegistryBuild answers POST .../registry/builds: every registry
+// item of the order, or with product_code only that registry product's -
+// so a product added to the registry can be made from an order at once,
+// with nothing written for it here.
+func (s *Server) startOrderRegistryBuild(c *gin.Context) {
+	order, req, ok := s.productCreationOrderRequest(c, []string{"3mf"})
+	if !ok {
+		return
+	}
+	code := strings.ToUpper(strings.TrimSpace(req.ProductCode))
+	product := registryProduct
+	if code != "" {
+		if len(code) > maxRegistryCodeLen {
+			detail(c, http.StatusUnprocessableEntity, "That registry product code is too long.")
+			return
+		}
+		product = registryCodePrefix + code
+	}
+	parts, problem := s.registryParts(c.Request.Context(), order, code)
+	if problem != "" {
+		detail(c, http.StatusUnprocessableEntity, problem)
+		return
+	}
+	s.startProductBuild(c, order, product, registryVariant(parts))
+}
+
+// builderFor is the builder of a build's product: a named one, or for
+// "reg:CODE" the registry builder limited to that product.
+func builderFor(product string) (productBuilder, bool) {
+	if b, ok := productBuilders[product]; ok {
+		return b, true
+	}
+	if code, ok := strings.CutPrefix(product, registryCodePrefix); ok && code != "" {
+		return registryBuilder(code), true
+	}
+	return nil, false
 }
