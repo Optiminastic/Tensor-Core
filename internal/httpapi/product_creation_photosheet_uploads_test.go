@@ -26,7 +26,7 @@ import (
 func TestUploadedPhotosReplaceTheOrdersOwn(t *testing.T) {
 	lines := []production.LineItem{
 		sheetLine("PFM-1", 2, "PHOTO - 1", "https://x/a.jpg"),
-		sheetLine("FCF-RED", 1, "photo_frames", "6"),
+		sheetLine("FCF-RED", 1, "names_count", "6"),
 		sheetLine("DNPF-GLD", 1, "LEFT PHOTO", "https://x/c.jpg"),
 	}
 	raw, _ := json.Marshal(lines)
@@ -95,7 +95,7 @@ func TestIntegrationAnUploadedPhotoPrintsForTheOrdersItNames(t *testing.T) {
 	magnet := seedOrder(t, store, 9101, []map[string]any{{"sku": "PFM-1", "quantity": 1,
 		"properties": []map[string]any{{"name": "PHOTO - 1", "value": "https://photos.invalid/never-fetched.jpg"}}}})
 	crossword := seedOrder(t, store, 9102, []map[string]any{{"sku": "FCF-RED", "quantity": 1,
-		"properties": []map[string]any{{"name": "photo_frames", "value": "3"}}}})
+		"properties": []map[string]any{{"name": "names_count", "value": "3"}}}})
 	if _, err := store.Pool.Exec(ctx, `UPDATE orders SET brand_slug = 'gifting' WHERE id = ANY($1)`,
 		[]uuid.UUID{magnet, crossword}); err != nil {
 		t.Fatalf("brand: %v", err)

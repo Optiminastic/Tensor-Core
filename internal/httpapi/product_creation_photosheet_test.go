@@ -34,9 +34,16 @@ func TestEachProductPrintsAtItsOwnSize(t *testing.T) {
 	}{
 		{sheetLine("T3DPS-DUO-3", 1), photoSpec{w: 65, h: 105}},
 		{sheetLine("PFM-2", 1), photoSpec{w: 56.6, h: 59.7}},
-		{sheetLine("FCF-BLU", 1, "photo_frames", "3"), photoSpec{w: 106, h: 80}},
-		{sheetLine("FCF-BLU", 1, "photo_frames", "4"), photoSpec{w: 89, h: 67}},
-		{sheetLine("FCF-BLU", 1, "photo_frames", "6"), photoSpec{w: 71, h: 54}},
+		{sheetLine("FCF-2N1F-ST", 1), photoSpec{w: 106, h: 80}},
+		{sheetLine("FCF-2N2F-MG", 1), photoSpec{w: 106, h: 80}},
+		{sheetLine("FCF-3N2F-ST", 1, "names_count", "3", "photo_frames", "2"), photoSpec{w: 89, h: 67}},
+		{sheetLine("FCF-3N3F-MG", 1), photoSpec{w: 89, h: 67}},
+		{sheetLine("FCF-4N4F-ST", 1), photoSpec{w: 71, h: 54}},
+		{sheetLine("FCF-5N2F-ST", 1), photoSpec{w: 71, h: 54}},
+		{sheetLine("FCF-6N6F-MG", 1), photoSpec{w: 71, h: 54}},
+		{sheetLine("FCF-BLU", 1, "names_count", "2"), photoSpec{w: 106, h: 80}},
+		{sheetLine("FCF-BLU", 1, "names_count", "3"), photoSpec{w: 89, h: 67}},
+		{sheetLine("FCF-BLU", 1, "names_count", "6"), photoSpec{w: 71, h: 54}},
 		{sheetLine("TSM-BLK", 1, "batch_size", "Large"), photoSpec{w: 51, h: 51, circle: true}},
 		{sheetLine("TSM-BLK", 1, "batch_size", "Small"), photoSpec{w: 41, h: 41, circle: true}},
 	}
@@ -49,8 +56,8 @@ func TestEachProductPrintsAtItsOwnSize(t *testing.T) {
 	if _, _, ok := photoSpecFor(sheetLine("DNPF-GLD", 1), builtinRulesForSKU); ok {
 		t.Error("a DNP frame is not a sheet photo product")
 	}
-	if _, problem, _ := photoSpecFor(sheetLine("FCF-BLU", 1, "photo_frames", "5"), builtinRulesForSKU); problem == "" {
-		t.Error("an unknown frame count must be named, not guessed")
+	if _, problem, _ := photoSpecFor(sheetLine("FCF-BLU", 1, "names_count", "7"), builtinRulesForSKU); problem == "" {
+		t.Error("an unknown names count must be named, not guessed")
 	}
 }
 
@@ -58,7 +65,7 @@ func TestOrderPhotosTakesEveryPhotoOncePerCopy(t *testing.T) {
 	lines := []production.LineItem{
 		sheetLine("PFM-1", 2, "PHOTO - 1", "https://x/a.jpg", "TEXT - 1", "HI"),
 		sheetLine("T3DPS-DUO-1", 1, "_has_gpo", "https://x/hidden", "PHOTO", "https://x/b.jpg"),
-		sheetLine("FCF-RED", 1, "photo_frames", "6"),
+		sheetLine("FCF-RED", 1, "names_count", "6"),
 		sheetLine("DNPF-GLD", 1, "LEFT PHOTO", "https://x/c.jpg"),
 	}
 	raw, _ := json.Marshal(lines)
@@ -91,5 +98,19 @@ func TestRegistryRulesOverrideTheBuiltInSizes(t *testing.T) {
 	duo, _, _ := photoSpecFor(sheetLine("T3DPS-DUO-1", 1), registry)
 	if big != (photoSpec{w: 70, h: 70}) || small != (photoSpec{w: 50, h: 50}) || duo != (photoSpec{w: 65, h: 105}) {
 		t.Fatalf("big %+v small %+v duo %+v", big, small, duo)
+	}
+}
+
+// 2 names with 2 frames is the one crossword whose photo can need the smaller
+// size, so its label says to check.
+func TestATwoNameTwoFrameCrosswordIsMarkedToCheck(t *testing.T) {
+	lines := []production.LineItem{
+		sheetLine("FCF-2N2F-ST", 1, "photo_1", "https://x/a.jpg"),
+		sheetLine("FCF-3N2F-ST", 1, "photo_1", "https://x/b.jpg"),
+	}
+	raw, _ := json.Marshal(lines)
+	photos, _ := orderPhotos(gen.Order{OrderNumber: "117600", LineItems: raw}, builtinRulesForSKU, nil)
+	if len(photos) != 2 || !strings.HasSuffix(photos[0].label, "check size") || strings.Contains(photos[1].label, "check") {
+		t.Fatalf("photos = %+v", photos)
 	}
 }

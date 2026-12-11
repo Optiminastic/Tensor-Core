@@ -161,22 +161,30 @@ func orderPhotos(order gen.Order, rulesFor photoRulesFor, uploads []sheetUpload)
 			skipped = append(skipped, order.OrderNumber+": "+problem)
 			continue
 		}
+		from := len(photos)
 		if len(uploads) > 0 {
 			photos = append(photos, uploadedPhotos(order, sku, li.Quantity, spec, uploads)...)
-			continue
-		}
-		urls := linePhotoURLs(li)
-		if len(urls) == 0 {
-			skipped = append(skipped, order.OrderNumber+": "+sku+" carries no photo")
-			continue
-		}
-		for copyN := 0; copyN < max(1, li.Quantity); copyN++ {
-			for i, u := range urls {
-				label := shortOrder(order.OrderNumber) + " " + sku
-				if len(urls) > 1 {
-					label += " #" + strconv.Itoa(i+1)
+		} else {
+			urls := linePhotoURLs(li)
+			if len(urls) == 0 {
+				skipped = append(skipped, order.OrderNumber+": "+sku+" carries no photo")
+				continue
+			}
+			for copyN := 0; copyN < max(1, li.Quantity); copyN++ {
+				for i, u := range urls {
+					label := shortOrder(order.OrderNumber) + " " + sku
+					if len(urls) > 1 {
+						label += " #" + strconv.Itoa(i+1)
+					}
+					photos = append(photos, sheetPhoto{url: u, spec: spec, label: label})
 				}
-				photos = append(photos, sheetPhoto{url: u, spec: spec, label: label})
+			}
+		}
+		// The one crossword option whose size can differ (photo_print_rules.go):
+		// said beside the photo, where the person cutting it will see it.
+		if crosswordToCheck(sku) {
+			for i := from; i < len(photos); i++ {
+				photos[i].label += " - check size"
 			}
 		}
 	}
