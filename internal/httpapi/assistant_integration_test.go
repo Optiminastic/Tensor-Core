@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/google/uuid"
 
 	"github.com/Optiminastic/tensor-core/internal/assistant"
 	"github.com/Optiminastic/tensor-core/internal/auth"
 	"github.com/Optiminastic/tensor-core/internal/config"
 	"github.com/Optiminastic/tensor-core/internal/db"
+	"github.com/Optiminastic/tensor-core/internal/db/gen"
 )
 
 func assistantServer(t *testing.T, store *db.Store, guards *auth.Guards) *Server {
@@ -143,7 +146,10 @@ func TestIntegrationAssistantAnswersAndKeepsTheConversation(t *testing.T) {
 func TestIntegrationAssistantLookupsRun(t *testing.T) {
 	store := setupStore(t)
 	seedAll(t, store)
-	_ = seedOrder(t, store, 9302, []map[string]any{{"sku": "DNP-RED", "quantity": 1}})
+	seeded := seedOrder(t, store, 9302, []map[string]any{{"sku": "DNP-RED", "quantity": 1}})
+	var seededNumber string
+	_ = store.Pool.QueryRow(context.Background(),
+		`UPDATE orders SET brand_slug = 'gifting' WHERE id = $1 RETURNING order_number`, seeded).Scan(&seededNumber)
 	minter := newTokenMinter(t)
 	s := assistantServer(t, store, auth.NewGuards(minter.verifier, ""))
 	inputs := map[string]string{
@@ -155,6 +161,10 @@ func TestIntegrationAssistantLookupsRun(t *testing.T) {
 		"production_summary":      `{}`,
 		"count_recovery_contacts": `{"from":"2026-12-07","to":"2026-12-13"}`,
 		"find_registry_product":   `{"query":"DNP"}`,
+		"recent_orders":           `{"from":"2000-01-01","to":"2100-01-01","limit":5}`,
+		"orders_with_product":     `{"query":"DNP-RED","days":365}`,
+		"list_recovery_contacts":  `{"from":"2026-12-07","to":"2026-12-13"}`,
+		"prepare_model_file":      `{"order":"` + seededNumber + `"}`,
 	}
 	for _, tool := range s.assistantTools("gifting") {
 		input, ok := inputs[tool.Name]
@@ -165,7 +175,64 @@ func TestIntegrationAssistantLookupsRun(t *testing.T) {
 			t.Errorf("%s: %v", tool.Name, err)
 		}
 	}
+	got, err := s.assistantOrdersWithProduct(context.Background(), json.RawMessage(`{"query":"dnp-red","days":365}`))
+	if err != nil || got.(map[string]any)["total_lines"].(int) < 1 {
+		t.Errorf("orders_with_product did not find the DNP-RED line: %v %v", got, err)
+	}
 	if _, err := s.assistantFindOrder(context.Background(), json.RawMessage(`{"query":"  "}`)); err == nil {
 		t.Error("a blank search was allowed")
+	}
+}
+
+// A Generate 3MF click only confirms a proposal in the person's own chat.
+func TestIntegrationAssistantConfirmNeedsAProposal(t *testing.T) {
+	store := setupStore(t)
+	seedAll(t, store)
+	orderID := seedOrder(t, store, 9303, []map[string]any{{"sku": "DNP-RED", "quantity": 1}})
+	var number string
+	_ = store.Pool.QueryRow(context.Background(),
+		`UPDATE orders SET brand_slug = 'gifting' WHERE id = $1 RETURNING order_number`, orderID).Scan(&number)
+	minter := newTokenMinter(t)
+	router := assistantServer(t, store, auth.NewGuards(minter.verifier, "")).Router()
+	alice := tokenFor(t, minter, auth.RoleAdmin, "usr_alice")
+	bob := tokenFor(t, minter, auth.RoleAdmin, "usr_bob")
+
+	rr := doJSON(router, http.MethodPost, "/assistant/conversations", alice, map[string]any{"brand_slug": "gifting"})
+	var conv struct {
+		ID uuid.UUID `json:"id"`
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &conv)
+	calls, _ := json.Marshal([]assistant.ToolCall{
+		{ID: "tu_ok", Name: buildModelFileTool, Output: map[string]any{
+			"order_number": number, "brand": "gifting", "can_build": true, "needs_confirmation": true}},
+		{ID: "tu_no", Name: buildModelFileTool, Output: map[string]any{"order_number": number, "can_build": false}},
+		{ID: "tu_lookup", Name: "find_order", Output: map[string]any{"order_number": number}},
+	})
+	if err := store.Q.InsertAssistantMessage(context.Background(), gen.InsertAssistantMessageParams{
+		ID: uuid.New(), ConversationID: conv.ID, Role: "user",
+		Content: []byte(`{"role":"user","content":[]}`), ToolCalls: calls,
+	}); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	path := "/assistant/conversations/" + conv.ID.String() + "/actions"
+	cases := []struct {
+		name  string
+		token string
+		call  string
+		want  []int
+	}{
+		{"someone else's chat", bob, "tu_ok", []int{http.StatusNotFound}},
+		{"no such step", alice, "tu_missing", []int{http.StatusNotFound}},
+		{"a lookup, not a proposal", alice, "tu_lookup", []int{http.StatusNotFound}},
+		{"nothing to build", alice, "tu_no", []int{http.StatusUnprocessableEntity}},
+		// The test server has no build queue, and the test registry may not
+		// know DNP: either refusal shows the proposal was found and re-checked.
+		{"a real proposal", alice, "tu_ok", []int{http.StatusConflict, http.StatusUnprocessableEntity}},
+	}
+	for _, c := range cases {
+		rr := doJSON(router, http.MethodPost, path, c.token, map[string]any{"tool_call_id": c.call})
+		if !slices.Contains(c.want, rr.Code) {
+			t.Errorf("%s = %d %s, want %v", c.name, rr.Code, rr.Body.String(), c.want)
+		}
 	}
 }

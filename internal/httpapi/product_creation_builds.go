@@ -77,33 +77,50 @@ func buildDTO(b gen.ProductCreationBuild) productBuildResponse {
 // startProductBuild records and queues a build of product for order, or
 // answers with a finished or running build of the same file instead.
 func (s *Server) startProductBuild(c *gin.Context, order gen.Order, product, variant string) {
-	if s.productBuilds == nil || s.storage == nil {
-		detail(c, http.StatusConflict, "Background builds are not configured on this service.")
+	b, status, problem := s.queueProductBuild(c.Request.Context(), productBuildRequest{
+		order: order, product: product, variant: variant, requestedBy: currentUserID(c),
+	})
+	if problem != "" {
+		detail(c, status, problem)
 		return
 	}
-	ctx := c.Request.Context()
-	brand := deref(order.BrandSlug)
+	c.JSON(status, buildDTO(b))
+}
+
+// productBuildRequest is one ask for a print file.
+type productBuildRequest struct {
+	order       gen.Order
+	product     string
+	variant     string
+	requestedBy string
+}
+
+// queueProductBuild records and queues a build, or returns a finished or
+// running build of the same file (status 200) instead of a new one (202).
+// A non-empty problem is the sentence to answer with, at status.
+func (s *Server) queueProductBuild(ctx context.Context, r productBuildRequest) (gen.ProductCreationBuild, int, string) {
+	if s.productBuilds == nil || s.storage == nil {
+		return gen.ProductCreationBuild{}, http.StatusConflict, "Background builds are not configured on this service."
+	}
+	brand := deref(r.order.BrandSlug)
 	if b, err := s.store.Q.FindReusableProductCreationBuild(ctx, gen.FindReusableProductCreationBuildParams{
-		BrandSlug: brand, Product: product, Variant: variant, OrderNumber: order.OrderNumber,
+		BrandSlug: brand, Product: r.product, Variant: r.variant, OrderNumber: r.order.OrderNumber,
 	}); err == nil {
-		c.JSON(http.StatusOK, buildDTO(b))
-		return
+		return b, http.StatusOK, ""
 	}
 	b, err := s.store.Q.InsertProductCreationBuild(ctx, gen.InsertProductCreationBuildParams{
-		ID: uuid.New(), BrandSlug: brand, OrderNumber: order.OrderNumber,
-		Product: product, Variant: variant, RequestedBy: currentUserID(c),
+		ID: uuid.New(), BrandSlug: brand, OrderNumber: r.order.OrderNumber,
+		Product: r.product, Variant: r.variant, RequestedBy: r.requestedBy,
 	})
 	if err != nil {
-		detail(c, http.StatusInternalServerError, "Could not record the build.")
-		return
+		return gen.ProductCreationBuild{}, http.StatusInternalServerError, "Could not record the build."
 	}
 	if err := s.productBuilds.Enqueue(ctx, b.ID); err != nil {
 		msg := "Could not queue the build."
 		_ = s.store.Q.MarkProductCreationBuild(ctx, gen.MarkProductCreationBuildParams{ID: b.ID, Status: "failed", Error: &msg})
-		detail(c, http.StatusInternalServerError, msg)
-		return
+		return gen.ProductCreationBuild{}, http.StatusInternalServerError, msg
 	}
-	c.JSON(http.StatusAccepted, buildDTO(b))
+	return b, http.StatusAccepted, ""
 }
 
 // productBuild answers GET .../builds/:id with the build's status.

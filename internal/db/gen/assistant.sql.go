@@ -573,6 +573,86 @@ func (q *Queries) AssistantMachines(ctx context.Context) ([]AssistantMachinesRow
 	return items, nil
 }
 
+const assistantOrdersWithProduct = `-- name: AssistantOrdersWithProduct :many
+SELECT o.order_number, o.brand_slug, o.customer_name, o.status,
+       o.placed_at, o.imported_at,
+       coalesce(li->>'sku', '')::text AS sku,
+       coalesce(li->>'product_name', '')::text AS product_name,
+       coalesce(li->>'variant_title', '')::text AS variant_title,
+       coalesce((li->>'quantity')::int, 1)::int AS quantity,
+       count(*) OVER ()::int AS total_lines,
+       (sum(coalesce((li->>'quantity')::int, 1)) OVER ())::int AS total_quantity
+FROM orders o, jsonb_array_elements(o.line_items) li
+WHERE ($1::text = '' OR o.brand_slug = $1::text)
+  AND coalesce(o.placed_at, o.imported_at) >= $2
+  AND (upper(coalesce(li->>'sku', '')) LIKE upper($3::text) || '%'
+       OR coalesce(li->>'product_name', '') ILIKE '%' || $3::text || '%')
+ORDER BY coalesce(o.placed_at, o.imported_at) DESC
+LIMIT $4
+`
+
+type AssistantOrdersWithProductParams struct {
+	BrandSlug string
+	Since     pgtype.Timestamptz
+	Query     string
+	MaxRows   int32
+}
+
+type AssistantOrdersWithProductRow struct {
+	OrderNumber   string
+	BrandSlug     *string
+	CustomerName  *string
+	Status        string
+	PlacedAt      pgtype.Timestamptz
+	ImportedAt    pgtype.Timestamptz
+	Sku           string
+	ProductName   string
+	VariantTitle  string
+	Quantity      int32
+	TotalLines    int32
+	TotalQuantity int32
+}
+
+// Order lines whose SKU starts with the query or whose product name contains
+// it, newest first. total_lines and total_quantity cover every match.
+func (q *Queries) AssistantOrdersWithProduct(ctx context.Context, arg AssistantOrdersWithProductParams) ([]AssistantOrdersWithProductRow, error) {
+	rows, err := q.db.Query(ctx, assistantOrdersWithProduct,
+		arg.BrandSlug,
+		arg.Since,
+		arg.Query,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AssistantOrdersWithProductRow{}
+	for rows.Next() {
+		var i AssistantOrdersWithProductRow
+		if err := rows.Scan(
+			&i.OrderNumber,
+			&i.BrandSlug,
+			&i.CustomerName,
+			&i.Status,
+			&i.PlacedAt,
+			&i.ImportedAt,
+			&i.Sku,
+			&i.ProductName,
+			&i.VariantTitle,
+			&i.Quantity,
+			&i.TotalLines,
+			&i.TotalQuantity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const assistantRecentBatches = `-- name: AssistantRecentBatches :many
 SELECT b.batch_number, b.status, b.units_per_bed, b.total_print_time_minutes,
        b.print_error, b.created_at, m.name AS machine_name
@@ -611,6 +691,83 @@ func (q *Queries) AssistantRecentBatches(ctx context.Context, status string) ([]
 			&i.PrintError,
 			&i.CreatedAt,
 			&i.MachineName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const assistantRecentOrders = `-- name: AssistantRecentOrders :many
+SELECT order_number, brand_slug, customer_name, status, financial_status,
+       fulfillment_status, total_price, currency, placed_at, imported_at,
+       line_items, count(*) OVER ()::int AS total
+FROM orders
+WHERE ($1::text = '' OR brand_slug = $1::text)
+  AND ($2::text = '' OR status = $2::text)
+  AND coalesce(placed_at, imported_at) >= $3
+  AND coalesce(placed_at, imported_at) < $4
+ORDER BY coalesce(placed_at, imported_at) DESC
+LIMIT $5
+`
+
+type AssistantRecentOrdersParams struct {
+	BrandSlug string
+	Status    string
+	Since     pgtype.Timestamptz
+	Until     pgtype.Timestamptz
+	MaxRows   int32
+}
+
+type AssistantRecentOrdersRow struct {
+	OrderNumber       string
+	BrandSlug         *string
+	CustomerName      *string
+	Status            string
+	FinancialStatus   string
+	FulfillmentStatus *string
+	TotalPrice        pgtype.Numeric
+	Currency          string
+	PlacedAt          pgtype.Timestamptz
+	ImportedAt        pgtype.Timestamptz
+	LineItems         []byte
+	Total             int32
+}
+
+// Orders newest first in a window, optionally one brand or one status.
+// total is every match, not only the rows returned.
+func (q *Queries) AssistantRecentOrders(ctx context.Context, arg AssistantRecentOrdersParams) ([]AssistantRecentOrdersRow, error) {
+	rows, err := q.db.Query(ctx, assistantRecentOrders,
+		arg.BrandSlug,
+		arg.Status,
+		arg.Since,
+		arg.Until,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AssistantRecentOrdersRow{}
+	for rows.Next() {
+		var i AssistantRecentOrdersRow
+		if err := rows.Scan(
+			&i.OrderNumber,
+			&i.BrandSlug,
+			&i.CustomerName,
+			&i.Status,
+			&i.FinancialStatus,
+			&i.FulfillmentStatus,
+			&i.TotalPrice,
+			&i.Currency,
+			&i.PlacedAt,
+			&i.ImportedAt,
+			&i.LineItems,
+			&i.Total,
 		); err != nil {
 			return nil, err
 		}
@@ -666,6 +823,81 @@ func (q *Queries) AssistantRecoveryContactCounts(ctx context.Context, arg Assist
 			&i.Contacts,
 			&i.Attempts,
 			&i.Checkouts,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const assistantRecoveryContacts = `-- name: AssistantRecoveryContacts :many
+SELECT created_at, last_attempt_at, channel, status, checkout_name,
+       customer_name, right(phone, 4)::text AS phone_last4, attempts, detail,
+       discount_code, count(*) OVER ()::int AS total
+FROM abandoned_checkout_calls
+WHERE brand_slug = $1
+  AND ($2::text = '' OR channel = $2::text)
+  AND created_at >= $3
+  AND created_at < $4
+ORDER BY created_at DESC
+LIMIT $5
+`
+
+type AssistantRecoveryContactsParams struct {
+	BrandSlug string
+	Channel   string
+	Since     pgtype.Timestamptz
+	Until     pgtype.Timestamptz
+	MaxRows   int32
+}
+
+type AssistantRecoveryContactsRow struct {
+	CreatedAt     pgtype.Timestamptz
+	LastAttemptAt pgtype.Timestamptz
+	Channel       string
+	Status        string
+	CheckoutName  string
+	CustomerName  string
+	PhoneLast4    string
+	Attempts      int32
+	Detail        *string
+	DiscountCode  *string
+	Total         int32
+}
+
+// The win-back agent's calls and messages one by one, newest first. Only the
+// phone's last four digits leave the database.
+func (q *Queries) AssistantRecoveryContacts(ctx context.Context, arg AssistantRecoveryContactsParams) ([]AssistantRecoveryContactsRow, error) {
+	rows, err := q.db.Query(ctx, assistantRecoveryContacts,
+		arg.BrandSlug,
+		arg.Channel,
+		arg.Since,
+		arg.Until,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AssistantRecoveryContactsRow{}
+	for rows.Next() {
+		var i AssistantRecoveryContactsRow
+		if err := rows.Scan(
+			&i.CreatedAt,
+			&i.LastAttemptAt,
+			&i.Channel,
+			&i.Status,
+			&i.CheckoutName,
+			&i.CustomerName,
+			&i.PhoneLast4,
+			&i.Attempts,
+			&i.Detail,
+			&i.DiscountCode,
+			&i.Total,
 		); err != nil {
 			return nil, err
 		}
@@ -907,6 +1139,32 @@ type RenameAssistantConversationParams struct {
 
 func (q *Queries) RenameAssistantConversation(ctx context.Context, arg RenameAssistantConversationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renameAssistantConversation, arg.Title, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setAssistantMessageToolCalls = `-- name: SetAssistantMessageToolCalls :execrows
+UPDATE assistant_messages m
+SET tool_calls = $1
+FROM assistant_conversations c
+WHERE m.id = $2
+  AND m.conversation_id = c.id
+  AND c.user_id = $3
+  AND c.deleted_at IS NULL
+`
+
+type SetAssistantMessageToolCallsParams struct {
+	ToolCalls []byte
+	ID        uuid.UUID
+	UserID    string
+}
+
+// Records what became of a confirmed action on the message that proposed it,
+// only in a conversation the person owns.
+func (q *Queries) SetAssistantMessageToolCalls(ctx context.Context, arg SetAssistantMessageToolCallsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setAssistantMessageToolCalls, arg.ToolCalls, arg.ID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}

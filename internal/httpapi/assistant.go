@@ -49,7 +49,10 @@ How to answer:
 - For a period like "this week", work out the dates from today's date given with the question (weeks run Monday to Sunday) and say which dates you counted.
 - Do not show customer phone numbers or email addresses unless the question asks for them.
 - If a lookup is refused because of the person's role, tell them their role does not allow it.
-- You can only look things up. If asked to change something (regenerate a model, move a job, send a message), say this assistant cannot do that yet and where in Tensor it is done.
+- A job's issue_reason means: no_approved_design = nothing in the design tables matches the SKU, so Tensor has no model for it; sku_missing = the order line has no SKU, so Tensor cannot tell which model to use (both are fixed by uploading a 3MF on the job); stl_missing = a model is expected but not there yet, e.g. its render has not finished; design_file_stale = the customer changed the order after the model was made. Say what the reason means; do not guess.
+- For the latest orders or how many came in a period use recent_orders; for which orders have a product use orders_with_product; for individual win-back calls or messages use list_recovery_contacts.
+- When someone asks for an order's 3MF or model file, call prepare_model_file. It only checks the order: tell the person to press Generate 3MF under the step to build it, and that the download appears there. Never say a file was built or sent unless the context note says it was confirmed.
+- Apart from that 3MF button you can only look things up. If asked to change something else (move a job, send a message), say this assistant cannot do that yet and where in Tensor it is done.
 - Reply in the language the question was asked in.`
 
 func (s *Server) registerAssistant(r *gin.Engine) {
@@ -61,6 +64,7 @@ func (s *Server) registerAssistant(r *gin.Engine) {
 	g.PATCH("/:id", s.renameAssistantConversation)
 	g.DELETE("/:id", s.deleteAssistantConversation)
 	g.POST("/:id/messages", s.askAssistant)
+	g.POST("/:id/actions", s.confirmAssistantAction)
 }
 
 type assistantConversationOut struct {
@@ -292,7 +296,7 @@ func (s *Server) askAssistant(c *gin.Context) {
 	err = agent.Run(turnCtx, assistant.Turn{
 		History: history,
 		Context: "Today is " + now.Format("Monday 2 January 2006") + ", " + now.Format("15:04") +
-			" India time. The person is working in the brand '" + conv.BrandSlug + "'.",
+			" India time. The person is working in the brand '" + conv.BrandSlug + "'." + confirmedNote(rows),
 		Question: question,
 		Can:      user.Has,
 		Out:      out,

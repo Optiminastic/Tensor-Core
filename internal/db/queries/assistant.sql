@@ -169,3 +169,61 @@ WHERE p.code ILIKE '%' || sqlc.arg('query')::text || '%'
    OR v.sku ILIKE '%' || sqlc.arg('query')::text || '%'
 ORDER BY p.code, v.sku
 LIMIT 40;
+
+-- name: AssistantRecentOrders :many
+-- Orders newest first in a window, optionally one brand or one status.
+-- total is every match, not only the rows returned.
+SELECT order_number, brand_slug, customer_name, status, financial_status,
+       fulfillment_status, total_price, currency, placed_at, imported_at,
+       line_items, count(*) OVER ()::int AS total
+FROM orders
+WHERE (sqlc.arg('brand_slug')::text = '' OR brand_slug = sqlc.arg('brand_slug')::text)
+  AND (sqlc.arg('status')::text = '' OR status = sqlc.arg('status')::text)
+  AND coalesce(placed_at, imported_at) >= sqlc.arg('since')
+  AND coalesce(placed_at, imported_at) < sqlc.arg('until')
+ORDER BY coalesce(placed_at, imported_at) DESC
+LIMIT sqlc.arg('max_rows');
+
+-- name: AssistantOrdersWithProduct :many
+-- Order lines whose SKU starts with the query or whose product name contains
+-- it, newest first. total_lines and total_quantity cover every match.
+SELECT o.order_number, o.brand_slug, o.customer_name, o.status,
+       o.placed_at, o.imported_at,
+       coalesce(li->>'sku', '')::text AS sku,
+       coalesce(li->>'product_name', '')::text AS product_name,
+       coalesce(li->>'variant_title', '')::text AS variant_title,
+       coalesce((li->>'quantity')::int, 1)::int AS quantity,
+       count(*) OVER ()::int AS total_lines,
+       (sum(coalesce((li->>'quantity')::int, 1)) OVER ())::int AS total_quantity
+FROM orders o, jsonb_array_elements(o.line_items) li
+WHERE (sqlc.arg('brand_slug')::text = '' OR o.brand_slug = sqlc.arg('brand_slug')::text)
+  AND coalesce(o.placed_at, o.imported_at) >= sqlc.arg('since')
+  AND (upper(coalesce(li->>'sku', '')) LIKE upper(sqlc.arg('query')::text) || '%'
+       OR coalesce(li->>'product_name', '') ILIKE '%' || sqlc.arg('query')::text || '%')
+ORDER BY coalesce(o.placed_at, o.imported_at) DESC
+LIMIT sqlc.arg('max_rows');
+
+-- name: AssistantRecoveryContacts :many
+-- The win-back agent's calls and messages one by one, newest first. Only the
+-- phone's last four digits leave the database.
+SELECT created_at, last_attempt_at, channel, status, checkout_name,
+       customer_name, right(phone, 4)::text AS phone_last4, attempts, detail,
+       discount_code, count(*) OVER ()::int AS total
+FROM abandoned_checkout_calls
+WHERE brand_slug = sqlc.arg('brand_slug')
+  AND (sqlc.arg('channel')::text = '' OR channel = sqlc.arg('channel')::text)
+  AND created_at >= sqlc.arg('since')
+  AND created_at < sqlc.arg('until')
+ORDER BY created_at DESC
+LIMIT sqlc.arg('max_rows');
+
+-- name: SetAssistantMessageToolCalls :execrows
+-- Records what became of a confirmed action on the message that proposed it,
+-- only in a conversation the person owns.
+UPDATE assistant_messages m
+SET tool_calls = sqlc.arg('tool_calls')
+FROM assistant_conversations c
+WHERE m.id = sqlc.arg('id')
+  AND m.conversation_id = c.id
+  AND c.user_id = sqlc.arg('user_id')
+  AND c.deleted_at IS NULL;
