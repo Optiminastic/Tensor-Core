@@ -12,6 +12,7 @@ package httpapi
 // with the same values are the same file.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -108,16 +109,24 @@ type manualOptionDTO struct {
 // in the registry's order. A fixed field is the configuration's, not the
 // operator's, and is left out.
 func (s *Server) manualFieldsFor(c *gin.Context, sku string) (gen.Product, []manualFieldDTO, bool) {
-	ctx := c.Request.Context()
+	product, fields, status, problem := s.manualFieldsCtx(c.Request.Context(), sku)
+	if problem != "" {
+		detail(c, status, problem)
+		return gen.Product{}, nil, false
+	}
+	return product, fields, true
+}
+
+// manualFieldsCtx is manualFieldsFor without a request: a non-empty problem
+// is the sentence to answer with, at status.
+func (s *Server) manualFieldsCtx(ctx context.Context, sku string) (gen.Product, []manualFieldDTO, int, string) {
 	product, err := s.store.Q.FindProductBySKU(ctx, sku)
 	if err != nil {
-		detail(c, http.StatusNotFound, fmt.Sprintf("The registry has no active product with SKU %s.", sku))
-		return gen.Product{}, nil, false
+		return gen.Product{}, nil, http.StatusNotFound, fmt.Sprintf("The registry has no active product with SKU %s.", sku)
 	}
 	roles := s.partRolesForSKU(ctx, sku)
 	if len(roles) == 0 {
-		detail(c, http.StatusUnprocessableEntity, fmt.Sprintf("%s has no field mapping to fill in.", product.Code))
-		return gen.Product{}, nil, false
+		return gen.Product{}, nil, http.StatusUnprocessableEntity, fmt.Sprintf("%s has no field mapping to fill in.", product.Code)
 	}
 	var fields []manualFieldDTO
 	seen := map[string]int{}
@@ -143,7 +152,7 @@ func (s *Server) manualFieldsFor(c *gin.Context, sku string) (gen.Product, []man
 		}
 	}
 	plankHeartChoice(sku, fields)
-	return product, fields, true
+	return product, fields, http.StatusOK, ""
 }
 
 // manualFields answers GET .../manual/fields?sku=: the inputs to show.
@@ -191,7 +200,7 @@ func (s *Server) startManualBuild(c *gin.Context) {
 	if !ok {
 		return
 	}
-	line, problem := s.manualLine(c, sku, fields, req.Values)
+	line, problem := s.manualLine(c.Request.Context(), sku, fields, req.Values)
 	if problem != "" {
 		detail(c, http.StatusUnprocessableEntity, problem)
 		return
@@ -207,8 +216,27 @@ func (s *Server) startManualBuild(c *gin.Context) {
 // manualLine is the typed values as an order line, checked the way the
 // worker will read it.
 func (s *Server) manualLine(
-	c *gin.Context, sku string, fields []manualFieldDTO, values map[string]string,
+	ctx context.Context, sku string, fields []manualFieldDTO, values map[string]string,
 ) (production.LineItem, string) {
+	props, problem := manualProps(fields, values)
+	if problem != "" {
+		return production.LineItem{}, problem
+	}
+	if len(props) == 0 {
+		return production.LineItem{}, "Fill in at least one value."
+	}
+	skuCopy := sku
+	line := production.LineItem{SKU: &skuCopy, Quantity: 1, Properties: props}
+	if v, err := s.store.Q.FindVariantBySKU(ctx, sku); err == nil && strings.TrimSpace(v.Name) != "" {
+		name := v.Name
+		line.VariantTitle = &name
+	}
+	return line, s.lineRenders(ctx, line)
+}
+
+// manualProps is the typed values as the order line properties the fields
+// read, each checked against its field's limit or choices.
+func manualProps(fields []manualFieldDTO, values map[string]string) ([]production.LineProp, string) {
 	byKey := map[string]string{}
 	for k, v := range values {
 		byKey[personalise.NormaliseKey(k)] = strings.TrimSpace(v)
@@ -219,45 +247,43 @@ func (s *Server) manualLine(
 		if len(f.Options) > 0 {
 			prop, problem := chosenOption(f, v)
 			if problem != "" {
-				return production.LineItem{}, problem
+				return nil, problem
 			}
 			props = append(props, prop)
 			continue
 		}
 		if len([]rune(v)) > maxManualValue {
-			return production.LineItem{}, fmt.Sprintf("%s is too long.", f.Key)
+			return nil, fmt.Sprintf("%s is too long.", f.Key)
 		}
 		if f.MaxRunes != nil && *f.MaxRunes > 0 && len([]rune(v)) > int(*f.MaxRunes) {
-			return production.LineItem{}, fmt.Sprintf("%s takes at most %d characters.", f.Key, *f.MaxRunes)
+			return nil, fmt.Sprintf("%s takes at most %d characters.", f.Key, *f.MaxRunes)
 		}
 		if v != "" {
 			props = append(props, production.LineProp{Name: f.Key, Value: v})
 		}
 	}
-	if len(props) == 0 {
-		return production.LineItem{}, "Fill in at least one value."
-	}
-	skuCopy := sku
-	line := production.LineItem{SKU: &skuCopy, Quantity: 1, Properties: props}
-	if v, err := s.store.Q.FindVariantBySKU(c.Request.Context(), sku); err == nil && strings.TrimSpace(v.Name) != "" {
-		name := v.Name
-		line.VariantTitle = &name
-	}
-	// The same check the worker makes before it renders, per part.
-	for _, role := range s.partRolesForSKU(c.Request.Context(), sku) {
+	return props, ""
+}
+
+// lineRenders makes the same check the worker makes before it renders, per
+// part, and says what stops the line, or "".
+func (s *Server) lineRenders(ctx context.Context, line production.LineItem) string {
+	sku := deref(line.SKU)
+	for _, role := range s.partRolesForSKU(ctx, sku) {
+		skuCopy := sku
 		job := gen.ProductionJob{
 			JobNumber: manualOrderNumber, Sku: &skuCopy, PartRole: role,
-			VariantTitle: line.VariantTitle, PersonalisationProperties: propertiesJSON(props),
+			VariantTitle: line.VariantTitle, PersonalisationProperties: propertiesJSON(line.Properties),
 			Colours: []byte("[]"),
 		}
-		if _, err := s.planForLine(c.Request.Context(), job, props); err != nil {
+		if _, err := s.planForLine(ctx, job, line.Properties); err != nil {
 			if errors.Is(err, errNoRegistryPlan) {
-				return production.LineItem{}, fmt.Sprintf("The registry cannot make %s yet: %v.", sku, err)
+				return fmt.Sprintf("The registry cannot make %s yet: %v.", sku, err)
 			}
-			return production.LineItem{}, err.Error()
+			return err.Error()
 		}
 	}
-	return line, ""
+	return ""
 }
 
 // manualVariant identifies a manual build by what it is made from, so the
@@ -276,32 +302,52 @@ func manualVariant(sku string, props []production.LineProp) string {
 // startManual records and queues a manual build, or answers with the same
 // one already made or on its way.
 func (s *Server) startManual(c *gin.Context, brand, variant string, line []byte) {
-	if s.productBuilds == nil || s.storage == nil {
-		detail(c, http.StatusConflict, "Background builds are not configured on this service.")
+	b, status, problem := s.queueManualBuild(c.Request.Context(), manualBuildArgs{
+		brand: brand, orderNumber: manualOrderNumber, variant: variant, line: line,
+		requestedBy: currentUserID(c),
+	})
+	if problem != "" {
+		detail(c, status, problem)
 		return
 	}
-	ctx := c.Request.Context()
+	c.JSON(status, buildDTO(b))
+}
+
+// manualBuildArgs is one build made from a stored line rather than an
+// order's own: typed values (order number MANUAL), or an order's line with
+// some values changed (the order's own number, so the file is named for it).
+type manualBuildArgs struct {
+	brand       string
+	orderNumber string
+	variant     string
+	line        []byte
+	requestedBy string
+}
+
+// queueManualBuild records and queues it, or returns the same build already
+// made or on its way (200) instead of a new one (202).
+func (s *Server) queueManualBuild(ctx context.Context, a manualBuildArgs) (gen.ProductCreationBuild, int, string) {
+	if s.productBuilds == nil || s.storage == nil {
+		return gen.ProductCreationBuild{}, http.StatusConflict, "Background builds are not configured on this service."
+	}
 	if b, err := s.store.Q.FindReusableProductCreationBuild(ctx, gen.FindReusableProductCreationBuildParams{
-		BrandSlug: brand, Product: manualProduct, Variant: variant, OrderNumber: manualOrderNumber,
+		BrandSlug: a.brand, Product: manualProduct, Variant: a.variant, OrderNumber: a.orderNumber,
 	}); err == nil {
-		c.JSON(http.StatusOK, buildDTO(b))
-		return
+		return b, http.StatusOK, ""
 	}
 	b, err := s.store.Q.InsertManualProductCreationBuild(ctx, gen.InsertManualProductCreationBuildParams{
-		ID: uuid.New(), BrandSlug: brand, OrderNumber: manualOrderNumber, Product: manualProduct,
-		Variant: variant, RequestedBy: currentUserID(c), ManualLine: line,
+		ID: uuid.New(), BrandSlug: a.brand, OrderNumber: a.orderNumber, Product: manualProduct,
+		Variant: a.variant, RequestedBy: a.requestedBy, ManualLine: a.line,
 	})
 	if err != nil {
-		detail(c, http.StatusInternalServerError, "Could not record the build.")
-		return
+		return gen.ProductCreationBuild{}, http.StatusInternalServerError, "Could not record the build."
 	}
 	if err := s.productBuilds.Enqueue(ctx, b.ID); err != nil {
 		msg := "Could not queue the build."
 		_ = s.store.Q.MarkProductCreationBuild(ctx, gen.MarkProductCreationBuildParams{ID: b.ID, Status: "failed", Error: &msg})
-		detail(c, http.StatusInternalServerError, msg)
-		return
+		return gen.ProductCreationBuild{}, http.StatusInternalServerError, msg
 	}
-	c.JSON(http.StatusAccepted, buildDTO(b))
+	return b, http.StatusAccepted, ""
 }
 
 // manualOrder is the order a manual build renders: none was placed, so it

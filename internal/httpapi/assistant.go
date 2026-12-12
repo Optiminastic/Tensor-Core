@@ -51,8 +51,9 @@ How to answer:
 - If a lookup is refused because of the person's role, tell them their role does not allow it.
 - A job's issue_reason means: no_approved_design = nothing in the design tables matches the SKU, so Tensor has no model for it; sku_missing = the order line has no SKU, so Tensor cannot tell which model to use (both are fixed by uploading a 3MF on the job); stl_missing = a model is expected but not there yet, e.g. its render has not finished; design_file_stale = the customer changed the order after the model was made. Say what the reason means; do not guess.
 - For the latest orders or how many came in a period use recent_orders; for which orders have a product use orders_with_product; for individual win-back calls or messages use list_recovery_contacts.
-- When someone asks for an order's 3MF or model file, call prepare_model_file. It only checks the order: tell the person to press Generate 3MF under the step to build it, and that the download appears there. Never say a file was built or sent unless the context note says it was confirmed.
-- Apart from that 3MF button you can only look things up. If asked to change something else (move a job, send a message), say this assistant cannot do that yet and where in Tensor it is done.
+- When someone wants a model with different values - an order's item with other names, colours or hearts, or a product with values typed from scratch - call prepare_custom_model_file (with the order when one is named; without one, call model_fields first for the exact field keys). Keep every value the person did not mention as it is. If it reports a missing or wrong value, ask for it.
+- When someone asks for an order's 3MF or model file as it stands, call prepare_model_file. It only checks the order: tell the person to press Generate 3MF under the step to build it, and that the download appears there. Never say a file was built or sent unless the context note says it was confirmed. The same Generate 3MF button applies to prepare_custom_model_file.
+- Apart from those 3MF buttons you can only look things up; a custom 3MF never changes the order itself. If asked to change something else (edit an order, move a job, send a message), say this assistant cannot do that yet and where in Tensor it is done.
 - Reply in the language the question was asked in.`
 
 func (s *Server) registerAssistant(r *gin.Engine) {

@@ -1,11 +1,11 @@
 package httpapi
 
-// Confirmed actions. The model never starts anything: prepare_model_file only
-// proposes a build, and the person's click on Generate 3MF lands here. The
-// proposal is read back from the person's own conversation, its order and
-// product are worked out afresh, and the build is queued through the same
-// path Product Creation uses - so the same permission, the same reuse of a
-// finished build, the same worker.
+// Confirmed actions. The model never starts anything: prepare_model_file and
+// prepare_custom_model_file only propose a build, and the person's click on
+// Generate 3MF lands here. The proposal is read back from the person's own
+// conversation, its order, product and values are worked out afresh, and the
+// build is queued through the same path Product Creation uses - so the same
+// permission, the same reuse of a finished build, the same worker.
 
 import (
 	"context"
@@ -31,12 +31,21 @@ type confirmActionOut struct {
 	Build productBuildResponse `json:"build"`
 }
 
-// storedProposal is one proposed action found in a conversation.
+// storedProposal is one proposed action found in a conversation, with its
+// output as stored. Only the fields each kind needs are read from it, and
+// every one is checked again before anything is queued.
 type storedProposal struct {
 	messageID uuid.UUID
 	calls     []assistant.ToolCall
 	index     int
-	proposal  modelFileProposal
+	name      string
+	output    json.RawMessage
+}
+
+// customStart is a queued custom build and the brand it is under.
+type customStart struct {
+	build gen.ProductCreationBuild
+	brand string
 }
 
 func (s *Server) confirmAssistantAction(c *gin.Context) {
@@ -67,16 +76,42 @@ func (s *Server) confirmAssistantAction(c *gin.Context) {
 	if !ok {
 		return
 	}
-	build, brand, ok := s.startProposedBuild(c, found.proposal, user.ID)
-	if !ok {
+	started, status, problem := s.startProposal(ctx, found, user.ID)
+	if problem != "" {
+		detail(c, status, problem)
 		return
 	}
-	s.recordConfirmed(ctx, found, build, user.ID)
-	c.JSON(http.StatusOK, confirmActionOut{Brand: brand, Build: buildDTO(build)})
+	s.recordConfirmed(ctx, found, started.build, user.ID)
+	c.JSON(http.StatusOK, confirmActionOut{Brand: started.brand, Build: buildDTO(started.build)})
 }
 
-// findProposal finds the prepare_model_file step with that id that said the
-// order can be built.
+// startProposal queues the build a proposal describes.
+func (s *Server) startProposal(ctx context.Context, found storedProposal, userID string) (customStart, int, string) {
+	if found.name == customModelFileTool {
+		var p struct {
+			OrderNumber string            `json:"order_number"`
+			Brand       string            `json:"brand"`
+			SKU         string            `json:"sku"`
+			Item        int               `json:"item"`
+			Values      map[string]string `json:"values"`
+		}
+		if json.Unmarshal(found.output, &p) != nil || p.SKU == "" {
+			return customStart{}, http.StatusUnprocessableEntity, "That step has nothing to build."
+		}
+		in := customModelRequest{SKU: p.SKU, Item: p.Item, Values: p.Values, Brand: p.Brand}
+		if p.OrderNumber != manualOrderNumber {
+			in.Order = p.OrderNumber
+		}
+		return s.startCustomBuild(ctx, in, userID)
+	}
+	var p modelFileProposal
+	if json.Unmarshal(found.output, &p) != nil || p.OrderNumber == "" {
+		return customStart{}, http.StatusUnprocessableEntity, "That step has nothing to build."
+	}
+	return s.startProposedBuild(ctx, p, userID)
+}
+
+// findProposal finds the proposing step with that id that said it can build.
 func (s *Server) findProposal(c *gin.Context, conversation uuid.UUID, callID string) (storedProposal, bool) {
 	rows, err := s.store.Q.ListAssistantMessages(c.Request.Context(), conversation)
 	if err != nil {
@@ -89,57 +124,51 @@ func (s *Server) findProposal(c *gin.Context, conversation uuid.UUID, callID str
 			continue
 		}
 		for i, call := range calls {
-			if call.ID != callID || call.Name != buildModelFileTool {
+			if call.ID != callID || (call.Name != buildModelFileTool && call.Name != customModelFileTool) {
 				continue
 			}
+			raw, _ := json.Marshal(call.Output)
 			var out struct {
-				modelFileProposal
 				CanBuild bool `json:"can_build"`
 			}
-			raw, _ := json.Marshal(call.Output)
-			if json.Unmarshal(raw, &out) != nil || !out.CanBuild || out.OrderNumber == "" {
+			if json.Unmarshal(raw, &out) != nil || !out.CanBuild {
 				detail(c, http.StatusUnprocessableEntity, "That step has nothing to build.")
 				return storedProposal{}, false
 			}
-			return storedProposal{messageID: r.ID, calls: calls, index: i, proposal: out.modelFileProposal}, true
+			return storedProposal{messageID: r.ID, calls: calls, index: i, name: call.Name, output: raw}, true
 		}
 	}
 	detail(c, http.StatusNotFound, "That step is not in this conversation.")
 	return storedProposal{}, false
 }
 
-// startProposedBuild re-reads the order and queues its build.
-func (s *Server) startProposedBuild(c *gin.Context, p modelFileProposal, userID string) (gen.ProductCreationBuild, string, bool) {
-	ctx := c.Request.Context()
+// startProposedBuild re-reads the order and queues its registry build.
+func (s *Server) startProposedBuild(ctx context.Context, p modelFileProposal, userID string) (customStart, int, string) {
 	brand := p.Brand
 	order, err := s.store.Q.FindOrderByNumberForBrand(ctx, gen.FindOrderByNumberForBrandParams{
 		BrandSlug: &brand, Number: p.OrderNumber,
 	})
+	if isNoRows(err) {
+		return customStart{}, http.StatusNotFound, "That order no longer exists."
+	}
 	if err != nil {
-		dbError(c, err, "That order no longer exists.", "Could not read the order.")
-		return gen.ProductCreationBuild{}, "", false
+		return customStart{}, http.StatusInternalServerError, "Could not read the order."
 	}
 	product := registryProduct
 	if p.ProductCode != "" {
 		if len(p.ProductCode) > maxRegistryCodeLen {
-			detail(c, http.StatusUnprocessableEntity, "That registry product code is too long.")
-			return gen.ProductCreationBuild{}, "", false
+			return customStart{}, http.StatusUnprocessableEntity, "That registry product code is too long."
 		}
 		product = registryCodePrefix + p.ProductCode
 	}
 	parts, problem := s.registryParts(ctx, order, p.ProductCode)
 	if problem != "" {
-		detail(c, http.StatusUnprocessableEntity, problem)
-		return gen.ProductCreationBuild{}, "", false
+		return customStart{}, http.StatusUnprocessableEntity, problem
 	}
 	build, status, problem := s.queueProductBuild(ctx, productBuildRequest{
 		order: order, product: product, variant: registryVariant(parts), requestedBy: userID,
 	})
-	if problem != "" {
-		detail(c, status, problem)
-		return gen.ProductCreationBuild{}, "", false
-	}
-	return build, brand, true
+	return customStart{build: build, brand: brand}, status, problem
 }
 
 // recordConfirmed marks the step as confirmed, so the reopened chat shows the
@@ -147,8 +176,7 @@ func (s *Server) startProposedBuild(c *gin.Context, p modelFileProposal, userID 
 func (s *Server) recordConfirmed(ctx context.Context, found storedProposal, build gen.ProductCreationBuild, userID string) {
 	call := &found.calls[found.index]
 	out := map[string]any{}
-	raw, _ := json.Marshal(call.Output)
-	_ = json.Unmarshal(raw, &out)
+	_ = json.Unmarshal(found.output, &out)
 	out["needs_confirmation"] = false
 	out["confirmed_at"] = time.Now().In(assistantZone).Format("2006-01-02 15:04")
 	out["build_id"] = build.ID.String()
@@ -175,11 +203,14 @@ func confirmedNote(rows []gen.ListAssistantMessagesRow) string {
 		}
 		for _, call := range calls {
 			out, ok := call.Output.(map[string]any)
-			if !ok || call.Name != buildModelFileTool || out["build_id"] == nil {
+			if !ok || (call.Name != buildModelFileTool && call.Name != customModelFileTool) || out["build_id"] == nil {
 				continue
 			}
-			done = append(done, "the 3MF for order "+str(out["order_number"])+
-				" (build "+str(out["build_id"])+", confirmed "+str(out["confirmed_at"])+")")
+			what := "the 3MF for order " + str(out["order_number"])
+			if call.Name == customModelFileTool {
+				what = "a custom 3MF (" + str(out["sku"]) + ", " + str(out["order_number"]) + ")"
+			}
+			done = append(done, what+" (build "+str(out["build_id"])+", confirmed "+str(out["confirmed_at"])+")")
 		}
 	}
 	if len(done) == 0 {

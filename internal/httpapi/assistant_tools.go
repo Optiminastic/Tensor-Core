@@ -76,7 +76,8 @@ func ts(t pgtype.Timestamptz) *string {
 // conversation was started in, used where a lookup needs one and the question
 // does not name it.
 func (s *Server) assistantTools(brand string) []assistant.Tool {
-	return append(s.baseAssistantTools(brand), s.moreAssistantTools(brand)...)
+	tools := append(s.baseAssistantTools(brand), s.moreAssistantTools(brand)...)
+	return append(tools, s.customModelTools(brand)...)
 }
 
 func (s *Server) baseAssistantTools(brand string) []assistant.Tool {
