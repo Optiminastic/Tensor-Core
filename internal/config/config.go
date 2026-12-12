@@ -597,6 +597,10 @@ type Settings struct {
 	//
 	// Unset means no calls: the client is nil and the route answers 503 rather
 	// than the service refusing to start.
+	// AnthropicAPIKey lets the Tensor Assistant ask Claude. Unset means the
+	// chat answers "not set up yet" instead of the service refusing to start.
+	AnthropicAPIKey string
+
 	SarvamAPIKey           string
 	SarvamOrgID            string
 	SarvamWorkspaceID      string
@@ -912,6 +916,7 @@ func Load() Settings {
 		OrientationOverhangDeg:  floatEnvOr("ORIENTATION_OVERHANG_DEG", 45),
 		OrientationMaxTriangles: intEnvOr("ORIENTATION_MAX_TRIANGLES", 500_000),
 
+		AnthropicAPIKey:             envOr("ANTHROPIC_API_KEY", ""),
 		SarvamAPIKey:                envOr("SARVAM_API_KEY", ""),
 		SarvamOrgID:                 envOr("SARVAM_ORG_ID", ""),
 		SarvamWorkspaceID:           envOr("SARVAM_WORKSPACE_ID", ""),

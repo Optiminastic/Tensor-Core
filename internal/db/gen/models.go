@@ -64,6 +64,28 @@ type AccountsReportSetting struct {
 	CreatedAt     pgtype.Timestamptz
 }
 
+type AssistantConversation struct {
+	ID        uuid.UUID
+	UserID    string
+	BrandSlug string
+	Title     string
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+	DeletedAt pgtype.Timestamptz
+}
+
+type AssistantMessage struct {
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	Seq            int32
+	Role           string
+	Content        []byte
+	ToolCalls      []byte
+	TokensIn       *int32
+	TokensOut      *int32
+	CreatedAt      pgtype.Timestamptz
+}
+
 type Batch struct {
 	ID                          uuid.UUID
 	BatchNumber                 string

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"github.com/Optiminastic/tensor-core/internal/assistant"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -25,7 +26,11 @@ import (
 
 // Server holds the HTTP layer's dependencies and builds the router.
 type Server struct {
-	cfg     config.Settings
+	cfg config.Settings
+	// assistantModel answers the Tensor Assistant. Nil without
+	// ANTHROPIC_API_KEY; the chat then says it is not set up yet.
+	assistantModel assistant.Model
+
 	store   *db.Store
 	guards  *auth.Guards
 	logger  *slog.Logger
@@ -142,13 +147,18 @@ func (s *Server) EnableWhatsAppQueue(e *production.WhatsAppEnqueuer) { s.whatsap
 func NewServer(cfg config.Settings, store *db.Store, guards *auth.Guards, logger *slog.Logger) *Server {
 	// A nil box is fine: the Shopify routes check shopifyReady and 503 without it.
 	box, _ := secretbox.New(cfg.TokenEncryptionKey)
+	var assistantModel assistant.Model
+	if cfg.AnthropicAPIKey != "" {
+		assistantModel = assistant.ClaudeModel(cfg.AnthropicAPIKey)
+	}
 	return &Server{
-		cfg:     cfg,
-		store:   store,
-		guards:  guards,
-		logger:  logger,
-		shopify: shopify.New(cfg.ShopifyAPIVersion, cfg.ShopifyTimeout).WithBaseURL(cfg.ShopifyBaseURL),
-		secrets: box,
+		assistantModel: assistantModel,
+		cfg:            cfg,
+		store:          store,
+		guards:         guards,
+		logger:         logger,
+		shopify:        shopify.New(cfg.ShopifyAPIVersion, cfg.ShopifyTimeout).WithBaseURL(cfg.ShopifyBaseURL),
+		secrets:        box,
 		bambu: bambubuddy.NewWithTimeout(cfg.BambuBuddyURL, cfg.BambuBuddyAPIKey,
 			time.Duration(cfg.BambuBuddyTimeoutSeconds)*time.Second),
 		bambuCache: newBambuCache(
@@ -280,6 +290,7 @@ func (s *Server) Router() *gin.Engine {
 	s.registerFleetMachines(r)
 	s.registerDispatch(r)
 	s.registerAbandonedCheckouts(r)
+	s.registerAssistant(r)
 	s.registerVoiceCalls(r)
 	s.registerCallLogs(r)
 	s.registerMessageLogs(r)

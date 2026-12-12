@@ -1883,3 +1883,27 @@ CREATE TABLE IF NOT EXISTS product_photo_samples (
     uploaded_by  varchar(255) NOT NULL DEFAULT '',
     created_at   timestamptz NOT NULL DEFAULT now()
 );
+
+-- The Assistant chat (0149). Rows are private to user_id.
+CREATE TABLE assistant_conversations (
+    id          uuid PRIMARY KEY,
+    user_id     varchar(64)  NOT NULL,
+    brand_slug  varchar(64)  NOT NULL,
+    title       varchar(200) NOT NULL DEFAULT 'New chat',
+    created_at  timestamptz  NOT NULL DEFAULT now(),
+    updated_at  timestamptz  NOT NULL DEFAULT now(),
+    deleted_at  timestamptz
+);
+
+CREATE TABLE assistant_messages (
+    id              uuid PRIMARY KEY,
+    conversation_id uuid         NOT NULL REFERENCES assistant_conversations (id) ON DELETE CASCADE,
+    seq             integer      NOT NULL,
+    role            varchar(16)  NOT NULL CHECK (role IN ('user', 'assistant')),
+    content         jsonb        NOT NULL,
+    tool_calls      jsonb        NOT NULL DEFAULT '[]',
+    tokens_in       integer,
+    tokens_out      integer,
+    created_at      timestamptz  NOT NULL DEFAULT now(),
+    UNIQUE (conversation_id, seq)
+);
