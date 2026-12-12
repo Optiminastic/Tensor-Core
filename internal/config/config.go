@@ -600,6 +600,10 @@ type Settings struct {
 	// AnthropicAPIKey lets the Tensor Assistant ask Claude. Unset means the
 	// chat answers "not set up yet" instead of the service refusing to start.
 	AnthropicAPIKey string
+	// OpenRouterAPIKey sends the assistant through OpenRouter when there is
+	// no Anthropic key. AssistantModel overrides the model either way.
+	OpenRouterAPIKey string
+	AssistantModel   string
 
 	SarvamAPIKey           string
 	SarvamOrgID            string
@@ -917,6 +921,8 @@ func Load() Settings {
 		OrientationMaxTriangles: intEnvOr("ORIENTATION_MAX_TRIANGLES", 500_000),
 
 		AnthropicAPIKey:             envOr("ANTHROPIC_API_KEY", ""),
+		OpenRouterAPIKey:            envOr("OPENROUTER_API_KEY", ""),
+		AssistantModel:              envOr("ASSISTANT_MODEL", ""),
 		SarvamAPIKey:                envOr("SARVAM_API_KEY", ""),
 		SarvamOrgID:                 envOr("SARVAM_ORG_ID", ""),
 		SarvamWorkspaceID:           envOr("SARVAM_WORKSPACE_ID", ""),

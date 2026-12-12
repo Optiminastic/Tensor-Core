@@ -239,7 +239,7 @@ func (s *Server) askAssistant(c *gin.Context) {
 	}
 	if s.assistantModel == nil {
 		detail(c, http.StatusServiceUnavailable,
-			"The assistant isn't set up yet: ANTHROPIC_API_KEY is not configured on the server.")
+			"The assistant isn't set up yet: neither ANTHROPIC_API_KEY nor OPENROUTER_API_KEY is configured on the server.")
 		return
 	}
 	var in askAssistantIn
@@ -286,7 +286,7 @@ func (s *Server) askAssistant(c *gin.Context) {
 	turnCtx, cancel := context.WithTimeout(ctx, assistantTurnTimeout)
 	defer cancel()
 	agent := assistant.Agent{Model: s.assistantModel, System: assistantSystemPrompt,
-		Tools: s.assistantTools(conv.BrandSlug), ModelID: assistant.DefaultModel,
+		Tools: s.assistantTools(conv.BrandSlug), ModelID: s.assistantModelID,
 		MaxTokens: assistantMaxTokens}
 	now := time.Now().In(assistantZone)
 	err = agent.Run(turnCtx, assistant.Turn{

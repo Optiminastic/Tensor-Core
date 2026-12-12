@@ -30,6 +30,8 @@ type Server struct {
 	// assistantModel answers the Tensor Assistant. Nil without
 	// ANTHROPIC_API_KEY; the chat then says it is not set up yet.
 	assistantModel assistant.Model
+	// assistantModelID is the model the assistant asks for.
+	assistantModelID string
 
 	store   *db.Store
 	guards  *auth.Guards
@@ -147,18 +149,18 @@ func (s *Server) EnableWhatsAppQueue(e *production.WhatsAppEnqueuer) { s.whatsap
 func NewServer(cfg config.Settings, store *db.Store, guards *auth.Guards, logger *slog.Logger) *Server {
 	// A nil box is fine: the Shopify routes check shopifyReady and 503 without it.
 	box, _ := secretbox.New(cfg.TokenEncryptionKey)
-	var assistantModel assistant.Model
-	if cfg.AnthropicAPIKey != "" {
-		assistantModel = assistant.ClaudeModel(cfg.AnthropicAPIKey)
-	}
+	assistantModel, assistantModelID := assistant.NewModel(assistant.Connection{
+		AnthropicKey: cfg.AnthropicAPIKey, OpenRouterKey: cfg.OpenRouterAPIKey, Model: cfg.AssistantModel,
+	})
 	return &Server{
-		assistantModel: assistantModel,
-		cfg:            cfg,
-		store:          store,
-		guards:         guards,
-		logger:         logger,
-		shopify:        shopify.New(cfg.ShopifyAPIVersion, cfg.ShopifyTimeout).WithBaseURL(cfg.ShopifyBaseURL),
-		secrets:        box,
+		assistantModel:   assistantModel,
+		assistantModelID: assistantModelID,
+		cfg:              cfg,
+		store:            store,
+		guards:           guards,
+		logger:           logger,
+		shopify:          shopify.New(cfg.ShopifyAPIVersion, cfg.ShopifyTimeout).WithBaseURL(cfg.ShopifyBaseURL),
+		secrets:          box,
 		bambu: bambubuddy.NewWithTimeout(cfg.BambuBuddyURL, cfg.BambuBuddyAPIKey,
 			time.Duration(cfg.BambuBuddyTimeoutSeconds)*time.Second),
 		bambuCache: newBambuCache(
