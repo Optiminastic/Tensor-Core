@@ -528,6 +528,7 @@ func (s *Server) registerProductionJobs(r *gin.Engine) {
 	g.POST("", s.guards.RequirePermission(auth.ProductionCreate.Key()), s.createProductionJob)
 	g.PATCH("/:id", s.guards.RequirePermission(auth.ProductionUpdate.Key()), s.patchProductionJob)
 	g.POST("/from-order/:order_id", s.guards.RequirePermission(auth.ProductionCreate.Key()), s.createJobsFromOrder)
+	g.POST("/from-order/:order_id/missing", s.guards.RequirePermission(auth.ProductionCreate.Key()), s.addMissingJobs)
 	g.POST("/:id/personalisation", s.guards.RequirePermission(auth.ProductionUpdate.Key()), s.validatePersonalisation)
 	// What the customer changed on their own link. production:read, not
 	// update: this is something to look at before making the thing, and

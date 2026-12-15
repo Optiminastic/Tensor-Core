@@ -178,6 +178,19 @@ func (s *Server) resolveRenderPlan(
 	// they rejected. See skuForColourway.
 	fileSKU := s.skuForColourway(ctx, product.ID, sku, job)
 
+	// A job made before its SKU was in the registry was filed under the
+	// default part, "body". When the product prints ONE part under another
+	// name (the Desk Name Plank's "desk plank"), that part is the job's: without
+	// this the job can never rebuild, and falls through to the plank path with
+	// "a plank needs both names". Two or more parts stay ambiguous and refuse.
+	if role == designRoleBody {
+		if _, ok := s.templateForVariant(ctx, product.ID, fileSKU, role); !ok {
+			if roles := s.partRolesForRenderSKU(ctx, product.ID, fileSKU); len(roles) == 1 {
+				role = roles[0]
+			}
+		}
+	}
+
 	template, ok := s.templateForVariant(ctx, product.ID, fileSKU, role)
 	if !ok {
 		// Half-configured: a product with a mapping and no template cannot
