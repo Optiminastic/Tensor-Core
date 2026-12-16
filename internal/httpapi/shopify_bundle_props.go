@@ -82,7 +82,9 @@ func slotNumbers(used map[string]bool) map[string]bool {
 // beside colour 2 and text 2, and leaves every other magnet's line.
 func keepsField(used, slots map[string]bool, name string) bool {
 	key := personalise.NormaliseKey(name)
-	if used[key] {
+	// The charm is read by code rather than a field map, so it is never one of
+	// the mapped fields - and dropping it prints a plank without its charm.
+	if used[key] || personalise.IsCharmField(name) {
 		return true
 	}
 	n := trailingNumber(key)

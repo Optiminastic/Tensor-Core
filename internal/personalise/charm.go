@@ -27,6 +27,21 @@ import (
 // same precedence every other option on this line uses.
 var charmKeys = []string{"charm"}
 
+// IsCharmField reports whether a line property is the storefront's charm
+// option. The charm is read by code, not through the registry's field maps,
+// so anything that trims a line to its mapped fields must ask this too or it
+// throws the charm away (T3DPS-117306: a plank sold as "Part of: Dual Name
+// Plank" lost "Charm: Ghost Lovers" and printed without its charm).
+func IsCharmField(name string) bool {
+	key := normaliseKey(name)
+	for _, k := range charmKeys {
+		if key == k {
+			return true
+		}
+	}
+	return false
+}
+
 // noCharm is the storefront's wording for "I do not want one".
 //
 // Compared case- and space-insensitively rather than byte for byte: the value
