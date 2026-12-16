@@ -44,6 +44,21 @@ func (s *Server) rerenderProductionJob(c *gin.Context) {
 		dbError(c, err, "That production job does not exist.", "Could not load the production job.")
 		return
 	}
+	// ?from_order=1 first re-reads the fields from the order line, for a job
+	// whose line was stored wrong and has since been corrected. See
+	// job_refresh_fields.go.
+	if c.Query("from_order") == "1" {
+		refreshed, _, err := s.refreshJobFieldsFromOrder(ctx, job)
+		if errors.Is(err, errFieldsAmbiguous) {
+			detail(c, http.StatusConflict, err.Error())
+			return
+		}
+		if err != nil {
+			detail(c, http.StatusInternalServerError, "Could not read this job's details from its order.")
+			return
+		}
+		job = refreshed
+	}
 	// A job made from a SKU-less line before its product was in the registry
 	// has no SKU to rebuild from; give it the product's stand-in first. See
 	// adoptRegistrySKU. Every other job is untouched by this.
