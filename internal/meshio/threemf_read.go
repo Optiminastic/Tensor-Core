@@ -101,6 +101,15 @@ func Read3MF(data []byte) ([]Part, error) {
 			parts = append(parts, split...)
 			continue
 		}
+		// One object whose triangles name SEVERAL colours is several pieces.
+		// OpenSCAD writes a module that colours its own children - a white
+		// ornament with a gold name inlaid, both inside ornament() - as ONE
+		// object, the colour living on each triangle. Read as one part it took
+		// the commonest colour, and the name printed white in a white face.
+		if split := splitByTriangleColour(groups, o); len(split) > 0 {
+			parts = append(parts, split...)
+			continue
+		}
 		tris := trianglesOf(o)
 		if len(tris) == 0 {
 			// Before giving up: an object with no mesh of its own may be an
@@ -362,4 +371,53 @@ func triangleColour(groups map[string][]string, o xmlObject) string {
 		}
 	}
 	return best
+}
+
+// splitByTriangleColour returns one Part per colour when an object's own
+// triangles carry more than one, and nil otherwise (no mesh, one colour, or no
+// triangle colours at all - those stay on the single-part path above).
+//
+// A triangle that names no colour of its own takes the object's, so a piece
+// is never left without one.
+func splitByTriangleColour(groups map[string][]string, o xmlObject) []Part {
+	verts := o.Mesh.Vertices.Vertex
+	fallback := ""
+	if o.PID != "" && o.PIndex != nil {
+		if colours, ok := groups[o.PID]; ok && *o.PIndex >= 0 && *o.PIndex < len(colours) {
+			fallback = colours[*o.PIndex]
+		}
+	}
+	byColour := map[string][]orientation.Triangle{}
+	var order []string
+	for _, t := range o.Mesh.Triangles.Triangle {
+		if !inRange(t.V1, len(verts)) || !inRange(t.V2, len(verts)) || !inRange(t.V3, len(verts)) {
+			continue
+		}
+		c := fallback
+		if t.P1 != nil {
+			pid := t.PID
+			if pid == "" {
+				pid = o.PID
+			}
+			if colours, ok := groups[pid]; ok && *t.P1 >= 0 && *t.P1 < len(colours) {
+				c = colours[*t.P1]
+			}
+		}
+		if _, seen := byColour[c]; !seen {
+			order = append(order, c)
+		}
+		byColour[c] = append(byColour[c], orientation.Triangle{
+			V0: orientation.Vec3{X: verts[t.V1].X, Y: verts[t.V1].Y, Z: verts[t.V1].Z},
+			V1: orientation.Vec3{X: verts[t.V2].X, Y: verts[t.V2].Y, Z: verts[t.V2].Z},
+			V2: orientation.Vec3{X: verts[t.V3].X, Y: verts[t.V3].Y, Z: verts[t.V3].Z},
+		})
+	}
+	if len(order) < 2 {
+		return nil
+	}
+	parts := make([]Part, 0, len(order))
+	for _, c := range order {
+		parts = append(parts, Part{Name: strings.TrimSpace(partName(o) + " " + c), Colour: c, Triangles: byColour[c]})
+	}
+	return parts
 }

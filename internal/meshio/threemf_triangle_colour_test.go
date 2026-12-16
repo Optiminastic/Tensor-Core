@@ -88,3 +88,41 @@ func TestAnObjectColourStillCountsWhenTrianglesNameNone(t *testing.T) {
 		t.Fatalf("got %+v; an object-level colour must still be read", parts)
 	}
 }
+
+// OpenSCAD's other shape: a module that colours its own children - a white
+// ornament with a gold name inlaid - comes out as ONE object whose triangles
+// name two colours. It must read as two pieces; read as one, the name took the
+// body's white and vanished into the ornament's face.
+func TestAnObjectWithTwoTriangleColoursIsTwoPieces(t *testing.T) {
+	mixed := `<object id="2" type="model" pid="1" pindex="0"><mesh><vertices>` +
+		`<vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/>` +
+		`<vertex x="0" y="10" z="0"/><vertex x="0" y="0" z="10"/></vertices><triangles>` +
+		`<triangle v1="0" v2="1" v3="2" pid="1" p1="1"/>` +
+		`<triangle v1="0" v2="1" v3="3" pid="1" p1="1"/>` +
+		`<triangle v1="0" v2="2" v3="3" pid="1" p1="1"/>` +
+		`<triangle v1="1" v2="2" v3="3" pid="1" p1="2"/>` +
+		`</triangles></mesh></object>`
+	model := `<?xml version="1.0" encoding="utf-8"?>
+<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" unit="millimeter">
+<resources>
+  <basematerials id="1">
+    <base name="Default" displaycolor="#F9D72C00"/>
+    <base name="Color 1" displaycolor="#FFFFFF00"/>
+    <base name="Color 2" displaycolor="#E8B04A00"/>
+  </basematerials>` + mixed + `
+</resources><build/></model>`
+
+	parts, err := Read3MF(zipModel(t, model))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) != 2 {
+		t.Fatalf("got %d parts, want 2 (white body, gold name)", len(parts))
+	}
+	if parts[0].Colour != "#FFFFFF" || len(parts[0].Triangles) != 3 {
+		t.Errorf("piece 1 = %s with %d triangles, want #FFFFFF with 3", parts[0].Colour, len(parts[0].Triangles))
+	}
+	if parts[1].Colour != "#E8B04A" || len(parts[1].Triangles) != 1 {
+		t.Errorf("piece 2 = %s with %d triangles, want #E8B04A with 1", parts[1].Colour, len(parts[1].Triangles))
+	}
+}
