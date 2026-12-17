@@ -73,11 +73,22 @@ func Read3MF(data []byte) ([]Part, error) {
 	// group, pindex a <base> within it. Indexed by group id so an object
 	// pointing at a group this file does not define resolves to nothing rather
 	// than to whichever group happened to be first.
-	groups := make(map[string][]string, len(m.Resources.BaseMaterials))
+	groups := make(map[string][]string, len(m.Resources.BaseMaterials)+len(m.Resources.ColourGroups))
 	for _, g := range m.Resources.BaseMaterials {
 		colours := make([]string, 0, len(g.Base))
 		for _, b := range g.Base {
 			colours = append(colours, trimDisplayColour(b.DisplayColour))
+		}
+		groups[g.ID] = colours
+	}
+	// A colour group is addressed the same way, (pid, index). Tensor writes
+	// its own files this way since 2026-12 (see plateXML), and OpenSCAD does
+	// with material-type=color - so a file that reads back without it reads
+	// back colourless.
+	for _, g := range m.Resources.ColourGroups {
+		colours := make([]string, 0, len(g.Colour))
+		for _, c := range g.Colour {
+			colours = append(colours, trimDisplayColour(c.Colour))
 		}
 		groups[g.ID] = colours
 	}
@@ -233,6 +244,12 @@ type xmlModel struct {
 				DisplayColour string `xml:"displaycolor,attr"`
 			} `xml:"base"`
 		} `xml:"basematerials"`
+		ColourGroups []struct {
+			ID     string `xml:"id,attr"`
+			Colour []struct {
+				Colour string `xml:"color,attr"`
+			} `xml:"color"`
+		} `xml:"colorgroup"`
 		Objects []xmlObject `xml:"object"`
 	} `xml:"resources"`
 }

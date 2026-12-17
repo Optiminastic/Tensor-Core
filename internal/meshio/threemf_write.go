@@ -176,21 +176,29 @@ func plateXML(models []Model, plan objectPlan) (string, error) {
 		nsCore, nsMaterials)
 	b.WriteString("<resources>\n")
 
-	// One material per distinct colour, in slot order, so a part's pindex is
+	// One colour per distinct colour, in slot order, so a part's pindex is
 	// its extruder minus one.
-	fmt.Fprintf(&b, `<basematerials id="%d">`+"\n", baseMaterialsID)
+	//
+	// A COLOUR GROUP, NOT <basematerials>. Both are the materials extension and
+	// both say the same thing, but Bambu Studio 02.07 reads colour from a file
+	// it did not write ONLY out of <m:colorgroup> - basematerials it skips. So a
+	// Tensor file opened in Bambu came up without its "Standard 3mf Import
+	// color" dialog, while the same .scad exported from OpenSCAD's GUI (which
+	// writes a colour group) showed it. Printing does not depend on this: Bambu
+	// takes each part's filament from model_settings.config, and only falls
+	// back to colours for an object that file does not describe.
+	fmt.Fprintf(&b, `<m:colorgroup id="%d">`+"\n", colourGroupID)
 	for _, colour := range plan.Colours {
 		// 3MF wants #RRGGBBAA. Opaque, always: transparency is not something a
 		// printer can do.
-		fmt.Fprintf(&b, `<base name=%s displaycolor="%sFF"/>`+"\n",
-			quoteXML("Colour "+colour), strings.ToUpper(colour))
+		fmt.Fprintf(&b, `<m:color color="%sFF"/>`+"\n", strings.ToUpper(colour))
 	}
-	b.WriteString("</basematerials>\n")
+	b.WriteString("</m:colorgroup>\n")
 
 	for mi, m := range models {
 		for pi, p := range m.Parts {
 			fmt.Fprintf(&b, `<object id="%d" type="model" pid="%d" pindex="%d" name=%s>`+"\n",
-				plan.PartIDs[mi][pi], baseMaterialsID, plan.Extruder[p.Colour]-1, quoteXML(p.Name))
+				plan.PartIDs[mi][pi], colourGroupID, plan.Extruder[p.Colour]-1, quoteXML(p.Name))
 			if err := writeMesh(&b, p.Triangles); err != nil {
 				return "", err
 			}

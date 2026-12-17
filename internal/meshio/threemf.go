@@ -15,9 +15,11 @@ package meshio
 // "The minimum" turned out to be TWO things, not one, and that cost a round of
 // this being wrong:
 //
-//   - The core spec's <basematerials displaycolor="...">. This is what the 3MF
-//     standard says colour is, and what three.js's loader reads - so it is what
-//     makes Tensor's own preview show the right colours.
+//   - A colour in the materials extension, as an <m:colorgroup>. three.js
+//     reads it (as vertex colours), so Tensor's own preview shows the right
+//     colours, and it is the only colour Bambu Studio 02.07 reads from a file
+//     it did not write - see plateXML. It was <basematerials> until 2026-12,
+//     which Bambu skips; Read3MF still reads both.
 //   - Bambu Studio's Metadata/model_settings.config, which assigns each part an
 //     EXTRUDER index. Bambu (a PrusaSlicer fork) ignores basematerials entirely
 //     when deciding which filament a part prints in.
@@ -74,8 +76,8 @@ const relsXML = `<?xml version="1.0" encoding="UTF-8"?>
 <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="` + relType3D + `"/>
 </Relationships>`
 
-// Object ids. The basematerials group takes 1 and each part's object follows.
-const baseMaterialsID = 1
+// Object ids. The colour group takes 1 and each part's object follows.
+const colourGroupID = 1
 
 func objectID(i int) int { return i + 2 }
 

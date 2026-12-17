@@ -60,10 +60,12 @@ func TestWrite3MFCarriesEachPartsColour(t *testing.T) {
 
 	model := readModel(t, data)
 	for _, want := range []string{
-		`<basematerials id="1">`,
-		`displaycolor="#FFFFFFFF"`,
+		// A colour group, not basematerials: it is the only colour Bambu Studio
+		// 02.07 reads from a file it did not write.
+		`<m:colorgroup id="1">`,
+		`<m:color color="#FFFFFFFF"/>`,
 		// Lower-case input must be normalised; some slicers match case-sensitively.
-		`displaycolor="#E4002BFF"`,
+		`<m:color color="#E4002BFF"/>`,
 		`<object id="2" type="model" pid="1" pindex="0"`,
 		`<object id="3" type="model" pid="1" pindex="1"`,
 		// The build places the assembly that holds both meshes - see
@@ -134,5 +136,64 @@ func TestWrite3MFRejectsBadInput(t *testing.T) {
 				t.Error("expected an error")
 			}
 		})
+	}
+}
+
+// Bambu Studio 02.07 reads colour from a file it did not write only out of a
+// colour group, so that is what Write3MF emits - and Read3MF has to read it
+// back, or every bed merged from Tensor's own files comes out colourless.
+func TestWrite3MFColourGroupReadsBack(t *testing.T) {
+	data, err := Write3MF([]Part{
+		{Name: "Base", Colour: "#FFFFFF", Triangles: tetra()},
+		{Name: "Name", Colour: "#E8B04A", Triangles: tetra()},
+	})
+	if err != nil {
+		t.Fatalf("Write3MF: %v", err)
+	}
+	if model := readModel(t, data); strings.Contains(model, "basematerials") {
+		t.Errorf("model still writes basematerials, which Bambu 02.07 ignores")
+	}
+	parts, err := Read3MF(data)
+	if err != nil {
+		t.Fatalf("Read3MF: %v", err)
+	}
+	got := map[string]string{}
+	for _, p := range parts {
+		got[p.Name] = p.Colour
+	}
+	if got["Base"] != "#FFFFFF" || got["Name"] != "#E8B04A" {
+		t.Errorf("colours read back as %v", got)
+	}
+}
+
+// OpenSCAD with -O export-3mf/material-type=color writes per-triangle colours
+// into a colour group. Those must split into coloured parts exactly as the
+// basematerials form does.
+func TestRead3MFTriangleColoursFromAColourGroup(t *testing.T) {
+	model := `<?xml version="1.0" encoding="utf-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">
+<resources>
+<m:colorgroup id="2"><m:color color="#FFFFFFFF"/><m:color color="#E8B04AFF"/></m:colorgroup>
+<object id="1" type="model" pid="2" pindex="0"><mesh>
+<vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/><vertex x="0" y="0" z="1"/></vertices>
+<triangles>
+<triangle v1="0" v2="2" v3="1" pid="2" p1="0"/>
+<triangle v1="0" v2="1" v3="3" pid="2" p1="0"/>
+<triangle v1="0" v2="3" v3="2" pid="2" p1="1"/>
+<triangle v1="1" v2="2" v3="3" pid="2" p1="1"/>
+</triangles></mesh></object>
+</resources>
+<build><item objectid="1"/></build>
+</model>`
+	parts, err := Read3MF(zipModel(t, model))
+	if err != nil {
+		t.Fatalf("Read3MF: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, p := range parts {
+		seen[p.Colour] = true
+	}
+	if !seen["#FFFFFF"] || !seen["#E8B04A"] || len(parts) != 2 {
+		t.Errorf("want a white and a gold part, got %d parts with colours %v", len(parts), seen)
 	}
 }

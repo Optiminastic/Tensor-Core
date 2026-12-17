@@ -218,8 +218,8 @@ func (s *Server) downloadFile(c *gin.Context) {
 //
 // A SLICER DOES NOT WRITE COLOUR WHERE A VIEWER LOOKS FOR IT. Bambu Studio
 // records which extruder an object prints on and what each extruder is loaded
-// with, in two of its own config files; there is no <basematerials> group
-// anywhere, which is the only place three.js reads a colour from. So a
+// with, in two of its own config files; there is no colour in the materials
+// extension anywhere, which is the only place three.js reads a colour from. So a
 // designer's 3MF drew as a grey shape however carefully they had coloured it.
 //
 // Read3MF already understands both arrangements - it has to, because batching
