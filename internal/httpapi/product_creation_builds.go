@@ -24,6 +24,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/Optiminastic/tensor-core/internal/db/gen"
+	"github.com/Optiminastic/tensor-core/internal/meshio"
 	"github.com/Optiminastic/tensor-core/internal/production"
 )
 
@@ -204,6 +205,20 @@ func (s *Server) streamStored(c *gin.Context, key, filename, contentType string)
 	defer func() { _ = obj.Body.Close() }()
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, filename))
 	c.Header("Content-Type", contentType)
+	if strings.EqualFold(path.Ext(filename), ".3mf") && obj.Size <= maxPreviewModelBytes {
+		// A build made before 2026-12 has its colours as basematerials, which
+		// Bambu Studio 02.07 does not read. See meshio.UpgradeColourGroups.
+		raw, err := io.ReadAll(obj.Body)
+		if err != nil {
+			detail(c, http.StatusBadGateway, "Could not read the file from storage.")
+			return
+		}
+		if upgraded, ok := meshio.UpgradeColourGroups(raw); ok {
+			raw = upgraded
+		}
+		c.Data(http.StatusOK, contentType, raw)
+		return
+	}
 	c.Status(http.StatusOK)
 	_, _ = io.Copy(c.Writer, obj.Body)
 }

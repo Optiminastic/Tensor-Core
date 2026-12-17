@@ -495,6 +495,13 @@ func servePlate(c *gin.Context, filename, contentType string, data []byte) {
 	if filename != "" {
 		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 	}
+	// A cached plate made before 2026-12 has its colours as basematerials,
+	// which Bambu Studio 02.07 does not read. See meshio.UpgradeColourGroups.
+	if strings.EqualFold(filepath.Ext(filename), ".3mf") {
+		if upgraded, ok := meshio.UpgradeColourGroups(data); ok {
+			data = upgraded
+		}
+	}
 	c.Data(http.StatusOK, contentType, data)
 }
 

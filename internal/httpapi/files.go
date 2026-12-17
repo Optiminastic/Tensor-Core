@@ -189,7 +189,9 @@ func (s *Server) downloadFile(c *gin.Context) {
 
 	// THE DOWNLOAD IS THE FILE, byte for byte. An operator taking the print
 	// file to a slicer must get what was uploaded, so the rewrite below is
-	// asked for explicitly and never happens by default.
+	// asked for explicitly and never happens by default. (The one change made
+	// to a download, an old 3MF's colour format, is below and keeps every
+	// part, colour and Bambu setting.)
 	if c.Query("preview") == "1" {
 		// Read once, then decide. A file that cannot be rebuilt - an STL, one
 		// that declares no colour, one too large to hold - is still a file the
@@ -211,6 +213,24 @@ func (s *Server) downloadFile(c *gin.Context) {
 	}
 
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", row.Filename))
+	if strings.EqualFold(filepath.Ext(row.Filename), ".3mf") && obj.Size <= maxPreviewModelBytes {
+		// The one exception to byte-for-byte: a model Tensor wrote before
+		// 2026-12 carries its colour as basematerials, which Bambu Studio 02.07
+		// does not read, so it opened with no colours to import. The colours
+		// are moved into a colour group on the way out - same parts, same
+		// colours, same Bambu config - and the stored print file is untouched.
+		// See meshio.UpgradeColourGroups.
+		raw, err := io.ReadAll(obj.Body)
+		if err != nil {
+			detail(c, http.StatusInternalServerError, "Could not read the file.")
+			return
+		}
+		if upgraded, ok := meshio.UpgradeColourGroups(raw); ok {
+			raw = upgraded
+		}
+		c.Data(http.StatusOK, row.ContentType, raw)
+		return
+	}
 	c.DataFromReader(http.StatusOK, obj.Size, row.ContentType, obj.Body, nil)
 }
 
