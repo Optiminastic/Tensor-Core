@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/Optiminastic/tensor-core/internal/meshio"
+	"github.com/Optiminastic/tensor-core/internal/orientation"
 )
 
 // fileDecidesColours reports whether this template's colours come from its
@@ -57,6 +58,18 @@ func (s *Server) renderInFileColours(
 	parts, err := meshio.Read3MF(data)
 	if err != nil {
 		return nil, fmt.Errorf("read %s's coloured model: %w", plan.Template, err)
+	}
+	// A module that colours its own children comes out as ONE mesh with the
+	// colour on its faces, and Read3MF's parts for it are open shells no
+	// slicer can fill - an ornament's gold name sliced at 0.00 g. Rebuilt as
+	// one closed solid per colour, by the file itself. See
+	// personalise.RenderColourSolids.
+	if meshio.MixedColourObjects(data) {
+		solid, err := s.colourSolidParts(ctx, plan, parts)
+		if err != nil {
+			return nil, err
+		}
+		parts = solid
 	}
 	for i := range parts {
 		// Refused rather than defaulted: a piece with no colour is a piece
@@ -166,4 +179,53 @@ func (s *Server) fileColoursProof(ctx context.Context, key string) (objects, col
 		}
 	}
 	return len(parts), len(seen), nil
+}
+
+// colourSolidParts renders plan's file once per colour and returns one closed
+// part per filament, checked against the colours the whole-file render found.
+//
+// The check is what keeps this from printing the wrong thing quietly: a colour
+// the full render shows that no solid carries (a color() nested inside another
+// hides it when filtering) means a piece would be missing, so the render is
+// refused and the job held rather than sent to a printer short a piece.
+func (s *Server) colourSolidParts(
+	ctx context.Context, plan renderPlan, split []meshio.Part,
+) ([]meshio.Part, error) {
+	solids, err := s.renderer.RenderColourSolids(ctx, plan.Template, plan.Args)
+	if err != nil {
+		return nil, fmt.Errorf("render %s one colour at a time: %w", plan.Template, err)
+	}
+	var parts []meshio.Part
+	index := map[string]int{}
+	for _, sol := range solids {
+		mesh, err := orientation.LoadSTL(sol.STL)
+		if err != nil {
+			return nil, fmt.Errorf("read %s's %s solid: %w", plan.Template, sol.Written, err)
+		}
+		if len(mesh.Triangles) == 0 {
+			continue
+		}
+		if i, ok := index[sol.Hex]; ok {
+			parts[i].Triangles = append(parts[i].Triangles, mesh.Triangles...)
+			continue
+		}
+		index[sol.Hex] = len(parts)
+		parts = append(parts, meshio.Part{Colour: sol.Hex, Triangles: mesh.Triangles})
+	}
+	want := map[string]bool{}
+	for _, p := range split {
+		want[strings.ToUpper(p.Colour)] = true
+	}
+	for c := range want {
+		if _, ok := index[c]; !ok {
+			return nil, fmt.Errorf("%s draws %s, but no piece of it could be rendered on its own "+
+				"(a color() inside another color()?) - the model would print without it",
+				plan.Template, c)
+		}
+	}
+	if len(parts) != len(want) {
+		return nil, fmt.Errorf("%s rendered %d colours one at a time but %d together",
+			plan.Template, len(parts), len(want))
+	}
+	return parts, nil
 }

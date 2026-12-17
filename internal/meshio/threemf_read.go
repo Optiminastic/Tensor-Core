@@ -396,6 +396,14 @@ func triangleColour(groups map[string][]string, o xmlObject) string {
 //
 // A triangle that names no colour of its own takes the object's, so a piece
 // is never left without one.
+//
+// NEVER A PRINT FILE. Cutting one closed mesh's SURFACE apart by colour gives
+// open shells - a body with holes where the letters were, and letters that
+// are only a floor and walls - which a slicer cannot fill: an ornament's gold
+// name sliced at 0.00 g (JOB-117622-4). The split is right for knowing which
+// colours a file uses and for a picture. A print file is built from one
+// closed solid per colour instead; see MixedColourObjects and
+// personalise.RenderColourSolids.
 func splitByTriangleColour(groups map[string][]string, o xmlObject) []Part {
 	verts := o.Mesh.Vertices.Vertex
 	fallback := ""
@@ -437,4 +445,54 @@ func splitByTriangleColour(groups map[string][]string, o xmlObject) []Part {
 		parts = append(parts, Part{Name: strings.TrimSpace(partName(o) + " " + c), Colour: c, Triangles: byColour[c]})
 	}
 	return parts
+}
+
+// MixedColourObjects reports whether any object in the package carries more
+// than one colour on its own triangles - the shape OpenSCAD writes when a
+// module colours its own children, and the one Read3MF has to cut apart.
+//
+// A caller building a PRINT file must not use Read3MF's parts for such a
+// package; see splitByTriangleColour.
+func MixedColourObjects(data []byte) bool {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return false
+	}
+	var raw []byte
+	for _, f := range zr.File {
+		if !strings.EqualFold(strings.ReplaceAll(f.Name, `\`, "/"), modelPath) {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return false
+		}
+		raw, err = io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			return false
+		}
+		break
+	}
+	var m xmlModel
+	if raw == nil || xml.Unmarshal(raw, &m) != nil {
+		return false
+	}
+	groups := map[string][]string{}
+	for _, g := range m.Resources.BaseMaterials {
+		for _, b := range g.Base {
+			groups[g.ID] = append(groups[g.ID], trimDisplayColour(b.DisplayColour))
+		}
+	}
+	for _, g := range m.Resources.ColourGroups {
+		for _, c := range g.Colour {
+			groups[g.ID] = append(groups[g.ID], trimDisplayColour(c.Colour))
+		}
+	}
+	for _, o := range m.Resources.Objects {
+		if len(splitByTriangleColour(groups, o)) > 1 {
+			return true
+		}
+	}
+	return false
 }

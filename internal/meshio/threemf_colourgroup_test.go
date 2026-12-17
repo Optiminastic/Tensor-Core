@@ -120,3 +120,26 @@ func TestOnlyOldFormatFilesAreUpgraded(t *testing.T) {
 		t.Error("a Bambu Studio project was rewritten")
 	}
 }
+
+func TestMixedColourObjectsSpotsAMeshColouredPerTriangle(t *testing.T) {
+	tri := `<vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/><vertex x="0" y="0" z="1"/></vertices>`
+	mixed := `<?xml version="1.0"?><model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02"><resources>` +
+		`<m:colorgroup id="1"><m:color color="#FFFFFFFF"/><m:color color="#E8B04AFF"/></m:colorgroup>` +
+		`<object id="2" type="model" pid="1" pindex="0"><mesh>` + tri +
+		`<triangles><triangle v1="0" v2="2" v3="1" pid="1" p1="0"/><triangle v1="0" v2="1" v3="3" pid="1" p1="1"/></triangles></mesh></object>` +
+		`</resources><build><item objectid="2"/></build></model>`
+	single := `<?xml version="1.0"?><model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02"><resources>` +
+		`<m:colorgroup id="1"><m:color color="#FFFFFFFF"/></m:colorgroup>` +
+		`<object id="2" type="model" pid="1" pindex="0"><mesh>` + tri +
+		`<triangles><triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/></triangles></mesh></object>` +
+		`</resources><build><item objectid="2"/></build></model>`
+	if !MixedColourObjects(zipModel(t, mixed)) {
+		t.Error("a mesh with two colours on its triangles was not spotted")
+	}
+	if MixedColourObjects(zipModel(t, single)) {
+		t.Error("a one-colour mesh was reported as mixed")
+	}
+	if MixedColourObjects([]byte("not a zip")) {
+		t.Error("garbage was reported as mixed")
+	}
+}

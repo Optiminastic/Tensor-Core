@@ -267,6 +267,16 @@ func (r *Renderer) render(
 	if err != nil {
 		return nil, err
 	}
+	return r.renderSource(ctx, template, source, params, ext, extra)
+}
+
+// renderSource is render with the source already in hand - the template's
+// own, or the template's with a few lines appended (see colour_solids.go).
+// Everything else - assets, fonts, the version and textmetrics checks - is
+// identical, so a modified source renders exactly as the template would.
+func (r *Renderer) renderSource(
+	ctx context.Context, template string, source []byte, params map[string]string, ext string, extra []string,
+) ([]byte, error) {
 
 	// THE FILE'S OWN SPELLING, before a single -D is written.
 	//
