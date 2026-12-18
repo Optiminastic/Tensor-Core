@@ -1,6 +1,12 @@
 # Tensor-Core - Go / Gin. Multi-stage: build a static binary, ship it on a
 # minimal base. Migrations are embedded in the binary (internal/db/migrations).
 FROM golang:1.25 AS build
+# nodynamic: the HEIC decoder (github.com/gen2brain/heic) otherwise tries a
+# system libheif through purego, which links the binary against the system
+# loader even with CGO_ENABLED=0 - and the distroless image has no loader, so
+# the API died with "exec /app/api: no such file or directory" (2026-12-18).
+# With the tag it uses its embedded WASM build only, and the binary is static.
+ENV GOFLAGS=-tags=nodynamic
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -28,6 +34,10 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/replate ./cmd/repl
 # The render path no longer stamps one, but the backlog still carries "A2L" and
 # would keep going to a fifth of the fleet until it cleared.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/unpinfamily ./cmd/unpinfamily
+# The runtime image has no dynamic loader: refuse to ship a binary that needs one.
+# A failed build leaves the running container in place; a dynamic binary would
+# crash-loop it.
+RUN for b in /out/*; do if readelf -l "$b" | grep -q INTERP; then echo "$b is dynamically linked" >&2; exit 1; fi; done
 
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
