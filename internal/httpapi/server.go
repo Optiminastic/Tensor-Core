@@ -284,6 +284,7 @@ func (s *Server) Router() *gin.Engine {
 	s.registerInventoryItems(r)
 	s.registerInventoryColumns(r)
 	s.registerProductCreation(r)
+	s.registerPhotoConvert(r)
 	s.registerRegistry(r)
 	s.registerRegistryAuthoring(r)
 	s.registerDesignTemplates(r)

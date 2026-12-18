@@ -72,7 +72,7 @@ func TestIntegrationDNPFrameFromUploadedPhotos(t *testing.T) {
 
 	rr = httptest.NewRecorder()
 	router.ServeHTTP(rr, dnpfForm(t, token, map[string]string{"format": "png"}, []string{"left", "right"}, []byte("not an image")))
-	if rr.Code != http.StatusUnprocessableEntity || !strings.Contains(rr.Body.String(), "not a JPEG, PNG or WebP") {
+	if rr.Code != http.StatusUnprocessableEntity || !strings.Contains(rr.Body.String(), "not a JPEG, PNG, WebP or HEIC") {
 		t.Fatalf("bad image = %d %s", rr.Code, rr.Body.String())
 	}
 }

@@ -103,7 +103,7 @@ func readSheetRequest(c *gin.Context) (sheetRequest, string) {
 		}
 		img, err := decodeUpload(header)
 		if err != nil {
-			return sheetRequest{}, fmt.Sprintf("Uploaded photo %d is not a JPEG, PNG or WebP image.", n)
+			return sheetRequest{}, fmt.Sprintf("Uploaded photo %d is not a JPEG, PNG, WebP or HEIC image.", n)
 		}
 		req.uploads = append(req.uploads, sheetUpload{n: n, img: img, orders: orders})
 	}

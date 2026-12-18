@@ -8,6 +8,9 @@ import (
 	"image/png"
 	"strconv"
 	"strings"
+
+	"github.com/gen2brain/heic"
+	_ "golang.org/x/image/webp" // registers WebP with image.Decode
 )
 
 // PNG renders the page with its cut lines, at dpi.
@@ -97,18 +100,32 @@ func writePDF(jpg []byte, pw, ph int) []byte {
 	return out.Bytes()
 }
 
-// DecodePhoto reads a JPEG or PNG and turns it upright. A phone stores a
+// DecodePhoto reads a JPEG, PNG, WebP or HEIC photo and turns it upright. A phone stores a
 // portrait photo sideways with an EXIF orientation tag; ignoring it would
 // put the customer on their side across nine strips.
 func DecodePhoto(data []byte) (image.Image, error) {
 	img, format, err := image.Decode(bytes.NewReader(data))
+	if err != nil && isISOBMFF(data) {
+		// HEIC, as iPhones save photos. The decoder registers only some of
+		// the brands a HEIC file can name in its header (not "mif1"), so a
+		// file in that box format is tried as HEIC directly. It applies the
+		// photo's own rotation itself.
+		img, err = heic.Decode(bytes.NewReader(data))
+		format = "heic"
+	}
 	if err != nil {
-		return nil, fmt.Errorf("not a readable JPEG or PNG: %w", err)
+		return nil, fmt.Errorf("not a readable JPEG, PNG, WebP or HEIC: %w", err)
 	}
 	if format == "jpeg" {
 		img = orient(img, jpegOrientation(data))
 	}
 	return img, nil
+}
+
+// isISOBMFF reports whether data starts with an ISO base media "ftyp" box,
+// the container HEIC and HEIF use.
+func isISOBMFF(data []byte) bool {
+	return len(data) >= 12 && string(data[4:8]) == "ftyp"
 }
 
 // jpegOrientation reads the EXIF orientation tag (0x0112), 1 when absent.

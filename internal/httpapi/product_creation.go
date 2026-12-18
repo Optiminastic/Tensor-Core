@@ -185,7 +185,7 @@ func (s *Server) dnpPhotoFrameUploaded(c *gin.Context) {
 		}
 		img, err := decodeUpload(header)
 		if err != nil {
-			detail(c, http.StatusUnprocessableEntity, fmt.Sprintf("The %s photo is not a JPEG, PNG or WebP image.", side))
+			detail(c, http.StatusUnprocessableEntity, fmt.Sprintf("The %s photo is not a JPEG, PNG, WebP or HEIC image.", side))
 			return
 		}
 		if side == "left" {
