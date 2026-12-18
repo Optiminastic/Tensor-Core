@@ -118,6 +118,10 @@ func jsonUnmarshalLines(raw []byte, lines *[]production.LineItem) error {
 }
 
 func (s *Server) dnpPhotoFrame(c *gin.Context) {
+	if strings.HasPrefix(c.ContentType(), "multipart/") {
+		s.dnpPhotoFrameUploaded(c)
+		return
+	}
 	order, format, ok := s.productCreationOrder(c, []string{"png", "pdf"})
 	if !ok {
 		return
@@ -143,7 +147,77 @@ func (s *Server) dnpPhotoFrame(c *gin.Context) {
 			frame.B.Image = img
 		}
 	}
+	writePhotoFrame(c, frame, format, order.OrderNumber)
+}
 
+// dnpPhotoFrameUploaded lays out two photos the operator uploaded - for an
+// order with no photos, or one whose customer sent new ones by message -
+// instead of the order's LEFT PHOTO and RIGHT PHOTO. No order is read: the
+// order number, when given, only names the file.
+func (s *Server) dnpPhotoFrameUploaded(c *gin.Context) {
+	slug, ok := brandSlugParam(c)
+	if !ok || !s.brandMustExist(c, slug) {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2*maxUploadedPhotoBytes+(1<<20))
+	if err := c.Request.ParseMultipartForm(32 << 20); err != nil {
+		detail(c, http.StatusUnprocessableEntity, "The uploaded photos could not be read; send smaller photos.")
+		return
+	}
+	format := strings.ToLower(strings.TrimSpace(c.PostForm("format")))
+	if format == "" {
+		format = "png"
+	}
+	if format != "png" && format != "pdf" {
+		detail(c, http.StatusUnprocessableEntity, "Format must be one of: png, pdf.")
+		return
+	}
+	frame := photoframe.Frame{Decor: true}
+	for _, side := range []string{"left", "right"} {
+		header, err := c.FormFile("image_" + side)
+		if err != nil {
+			detail(c, http.StatusUnprocessableEntity, fmt.Sprintf("Upload the %s photo.", side))
+			return
+		}
+		if header.Size > maxUploadedPhotoBytes {
+			detail(c, http.StatusUnprocessableEntity, fmt.Sprintf("The %s photo is larger than 15 MB.", side))
+			return
+		}
+		img, err := decodeUpload(header)
+		if err != nil {
+			detail(c, http.StatusUnprocessableEntity, fmt.Sprintf("The %s photo is not a JPEG, PNG or WebP image.", side))
+			return
+		}
+		if side == "left" {
+			frame.A.Image = img
+		} else {
+			frame.B.Image = img
+		}
+	}
+	name := "CUSTOM"
+	if n := strings.TrimSpace(c.PostForm("order_number")); n != "" {
+		name = safeFilePart(n)
+	}
+	writePhotoFrame(c, frame, format, name)
+}
+
+// safeFilePart keeps letters, digits and dashes, so a typed order number
+// cannot break the download's file name.
+func safeFilePart(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "CUSTOM"
+	}
+	return b.String()
+}
+
+// writePhotoFrame draws the frame as a PNG preview or the print PDF and sends it.
+func writePhotoFrame(c *gin.Context, frame photoframe.Frame, format, name string) {
 	var out []byte
 	var err error
 	contentType := "image/png"
@@ -158,7 +232,7 @@ func (s *Server) dnpPhotoFrame(c *gin.Context) {
 		return
 	}
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`,
-		fmt.Sprintf("%s_DNP.%s", order.OrderNumber, format)))
+		fmt.Sprintf("%s_DNP.%s", name, format)))
 	c.Data(http.StatusOK, contentType, out)
 }
 
