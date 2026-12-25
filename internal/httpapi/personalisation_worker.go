@@ -292,13 +292,13 @@ func (s *Server) personalisationEligible(
 		}
 	}
 
-	// 6. The product's own switch. A SKU may be configured not to ask at all -
-	//    a design that cannot change after it is bought, or one whose preview
-	//    is not ready - and then there is nothing to interrupt the customer
-	//    for. One enabled SKU on the order is enough, because an order is the
-	//    unit a link covers.
+	// 6. The product's own switch. Only a SKU that is in the registry with
+	//    its link switched on asks - a design that cannot change after it is
+	//    bought, one whose preview is not ready, or one nobody has set up at
+	//    all leaves nothing to interrupt the customer for. One enabled SKU on
+	//    the order is enough, because an order is the unit a link covers.
 	if !s.orderAsksTheCustomer(ctx, order) {
-		return "", "every personalised SKU on this order has its link switched off"
+		return "", "no personalised SKU on this order has its link switched on"
 	}
 
 	// 4. Somewhere to send it.
@@ -310,25 +310,40 @@ func (s *Server) personalisationEligible(
 }
 
 // orderAsksTheCustomer reports whether any personalised SKU on this order
-// still has its personalisation link switched on.
+// has its personalisation link switched on in the registry.
 //
-// FAILS OPEN, unlike the watermark above. The watermark fails closed because
-// not knowing when watching began could message a month of customers at once;
-// this is a per-product preference, and a database hiccup turning it into
-// "ask nobody" would quietly stop every customer being asked to check their
-// own name. Asking somebody who did not need asking is recoverable.
+// THE SWITCH IS THE ONLY WAY IN. A personalised line the registry does not
+// know - no SKU and no product claiming it, or a SKU it has never seen - does
+// not ask. It used to: "unknown" counted as "on", which was written for the
+// days the plank range was not in the registry. The planks are in it now, and
+// what the old rule let through was everything else - night lamps, desk
+// planks, add-ons - none of which has a preview page built for it. Their
+// customers would have been told they had thirty minutes to check a design
+// nobody could show them.
+//
+// A line with no SKU is matched the way job creation matches it, through
+// resolveLineSKU, so a product whose storefront variants carry no SKU can
+// still be switched on from its stand-in variant.
+//
+// A FAILED READ STILL FAILS OPEN, unlike the watermark above. The watermark
+// fails closed because not knowing when watching began could message a month
+// of customers at once; this is one order, and a database hiccup turning the
+// rule into "ask nobody" would quietly stop every customer being asked to
+// check their own name. Asking somebody who did not need asking is
+// recoverable.
 func (s *Server) orderAsksTheCustomer(ctx context.Context, order gen.Order) bool {
 	skus := make([]string, 0, 2)
 	for _, li := range orderLineItems(order) {
 		if !lineIsPersonalised(li) {
 			continue
 		}
+		li = s.resolveLineSKU(ctx, li)
 		if sku := strings.ToLower(strings.TrimSpace(deref(li.SKU))); sku != "" {
 			skus = append(skus, sku)
 		}
 	}
 	if len(skus) == 0 {
-		return true
+		return false
 	}
 	asks, err := s.store.Q.AnySKUAsksTheCustomer(ctx, skus)
 	if err != nil {
@@ -337,9 +352,7 @@ func (s *Server) orderAsksTheCustomer(ctx context.Context, order gen.Order) bool
 			"order", order.OrderNumber, "error", err)
 		return true
 	}
-	// A nullable bool from EXISTS ... OR NOT EXISTS: null cannot happen, and
-	// if it ever did, the fail-open rule above is the one to follow.
-	return asks == nil || *asks
+	return asks
 }
 
 // ask mints the link, claims the order and sends it.
