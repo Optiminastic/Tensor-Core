@@ -1060,19 +1060,17 @@ WHERE i.source = 'printed'
 ORDER BY i.preview_position, lower(i.name);
 
 -- name: AnySKUAsksTheCustomer :one
--- Whether ANY of these SKUs still asks its customer to confirm.
+-- Whether ANY of these SKUs asks its customer to confirm.
 --
 -- An order is the unit a link is sent for, so one enabled SKU on it is enough
--- to open a window. A SKU the registry has never seen counts as enabled: the
--- plank range is not in the registry at all and must keep behaving exactly as
--- it does today.
+-- to open a window. A SKU the registry has never seen does NOT count: the
+-- switch is the only thing that turns the message on, so a product nobody
+-- set up for it (a night lamp, a desk plank, an add-on) cannot message a
+-- customer just by being absent from the registry.
 SELECT EXISTS (
     SELECT 1 FROM product_variants v
     WHERE lower(v.sku) = ANY (sqlc.arg('skus')::text[])
       AND v.personalisation_link_enabled
-) OR NOT EXISTS (
-    SELECT 1 FROM product_variants v
-    WHERE lower(v.sku) = ANY (sqlc.arg('skus')::text[])
 ) AS asks;
 
 -- name: ListVariantFieldMaps :many

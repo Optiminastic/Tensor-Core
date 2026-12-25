@@ -242,12 +242,14 @@ func TestAJobTheBackstopFreedIsNotHeldAgain(t *testing.T) {
 
 	// Genuinely eligible, which is what keeps this test honest. The allow-list
 	// satisfies rule 1 and skips the watermark; a personalised line satisfies
-	// rule 2; the phone number satisfies the last gate. Without this the
-	// assertion below would pass for the wrong reason - because the order was
-	// never askable - and the bug would walk straight through it.
+	// rule 2; its SKU is in the registry with the link switched on, which
+	// satisfies rule 6; the phone number satisfies the last gate. Without this
+	// the assertion below would pass for the wrong reason - because the order
+	// was never askable - and the bug would walk straight through it.
+	seedAskingSKU(t, store, "RENDER-AGAIN-SKU", true)
 	if _, err := store.Pool.Exec(ctx, `
 		UPDATE orders
-		SET line_items     = '[{"personalisation_required":true,"quantity":1}]'::jsonb,
+		SET line_items     = '[{"sku":"RENDER-AGAIN-SKU","personalisation_required":true,"quantity":1}]'::jsonb,
 		    customer_phone = '9799931864'
 		WHERE id = $1`, orderID); err != nil {
 		t.Fatalf("make the order eligible: %v", err)
