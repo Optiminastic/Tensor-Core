@@ -21,7 +21,13 @@ like a successful render.
 
 ## What goes here
 
-- **Top-level files** — the STL parts templates import. Copied as they are.
+- **Top-level files** — the STL/3MF parts templates import. Copied as they are,
+  but only into the render of a template whose source names the file, so the
+  14 MB of Love Vase blanks are not copied beside every keychain and plank.
+  - `love_vase_big.3mf`, `love_vase_small.3mf`, `love_vase_lid.3mf` — the Love
+    Vase (`love_vase` template, SKU `LV`): the designer's `vase_blank_big.stl`,
+    `vase_blank_medium.stl` and `STL/Lid - red.stl`, stored as 3MF (same
+    triangles, a third of the size).
 - **`fonts/`** — the faces templates name. Copied, and pointed at with
   `OPENSCAD_FONT_PATH`, because fontconfig substitutes a missing family rather
   than failing.

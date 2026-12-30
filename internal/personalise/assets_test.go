@@ -37,7 +37,7 @@ func TestStageAssetsPutsThePartsBesideTheTemplate(t *testing.T) {
 
 	dir := t.TempDir()
 	r := NewRenderer("openscad", assets, 0)
-	if err := r.stageAssets(dir); err != nil {
+	if err := r.stageAssets(dir, []byte(`import("decoration.stl");`)); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
 
@@ -55,7 +55,7 @@ func TestStageAssetsPutsThePartsBesideTheTemplate(t *testing.T) {
 // and import nothing. It must not become an error.
 func TestStageAssetsIsQuietWithNothingConfigured(t *testing.T) {
 	dir := t.TempDir()
-	if err := NewRenderer("openscad", "", 0).stageAssets(dir); err != nil {
+	if err := NewRenderer("openscad", "", 0).stageAssets(dir, nil); err != nil {
 		t.Errorf("staging with no asset directory failed: %v", err)
 	}
 	entries, err := os.ReadDir(dir)
@@ -73,7 +73,31 @@ func TestStageAssetsIsQuietWithNothingConfigured(t *testing.T) {
 func TestStageAssetsReportsAMissingAssetDirectory(t *testing.T) {
 	dir := t.TempDir()
 	r := NewRenderer("openscad", filepath.Join(dir, "nope"), 0)
-	if err := r.stageAssets(dir); err == nil {
+	if err := r.stageAssets(dir, nil); err == nil {
 		t.Error("a missing asset directory was accepted silently")
+	}
+}
+
+// A part the template does not name stays where it is. The Love Vase blanks
+// are about 14 MB; copying them beside every keychain and plank render would
+// cost each render that much for a file it never opens.
+func TestStageAssetsCopiesOnlyThePartsTheTemplateNames(t *testing.T) {
+	assets := t.TempDir()
+	for _, name := range []string{"decoration.stl", "love_vase_big.3mf"} {
+		if err := os.WriteFile(filepath.Join(assets, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dir := t.TempDir()
+	r := NewRenderer("openscad", assets, 0)
+	if err := r.stageAssets(dir, []byte(`VASE_FILE = "love_vase_big.3mf"; import(VASE_FILE);`)); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "love_vase_big.3mf")); err != nil {
+		t.Errorf("the part the template names was not staged: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "decoration.stl")); err == nil {
+		t.Error("a part the template does not name was copied")
 	}
 }

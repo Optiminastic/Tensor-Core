@@ -150,7 +150,14 @@ func (r *Renderer) AssetPath(name string) string {
 // One level deep, plus a fonts/ subdirectory. Deep enough for the parts a
 // template imports and the faces it names; shallow enough that a stray folder
 // of STLs beside them is not copied on every render.
-func (r *Renderer) stageAssets(dir string) error {
+//
+// A top-level file is copied only when the template's source names it. The
+// Love Vase blanks are about 14 MB, and copying them beside every keychain
+// and plank render would cost each one that much disk and time for a file it
+// never opens. A template imports a part by its literal name -
+// `import("decoration.stl")`, `VASE_FILE = "love_vase_big.3mf"` - so the name
+// is in the source whenever the part is used.
+func (r *Renderer) stageAssets(dir string, source []byte) error {
 	if r.assetDir == "" {
 		return nil
 	}
@@ -169,6 +176,9 @@ func (r *Renderer) stageAssets(dir string) error {
 					return err
 				}
 			}
+			continue
+		}
+		if !bytes.Contains(source, []byte(e.Name())) {
 			continue
 		}
 		if err := copyFile(
@@ -320,7 +330,7 @@ func (r *Renderer) renderSource(
 
 	// The parts a template imports, beside it, before it runs. Without this an
 	// import resolves to nothing and the piece is silently missing.
-	if err := r.stageAssets(dir); err != nil {
+	if err := r.stageAssets(dir, source); err != nil {
 		return nil, err
 	}
 	// Uploaded faces, for the families this template names that no worker
