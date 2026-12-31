@@ -44,6 +44,7 @@ func (s *Server) registerProductCreation(r *gin.Engine) {
 	g.POST("/secret-message-frame", s.guards.RequirePermission(auth.ProductionRead.Key()), s.secretMessageFrame)
 	g.POST("/love-couple-frame", s.guards.RequirePermission(auth.ProductionRead.Key()), s.loveCoupleFrame)
 	g.POST("/memory-roll", s.guards.RequirePermission(auth.ProductionRead.Key()), s.memoryRoll)
+	g.POST("/name-stand", s.guards.RequirePermission(auth.ProductionRead.Key()), s.nameStand)
 	g.POST("/night-lamp", s.guards.RequirePermission(auth.ProductionRead.Key()), s.nightLamp)
 	read := s.guards.RequirePermission(auth.ProductionRead.Key())
 	g.POST("/moon-lamp", read, s.moonLampPreview)
