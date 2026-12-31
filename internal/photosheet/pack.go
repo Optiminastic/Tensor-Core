@@ -45,12 +45,13 @@ type packed struct {
 
 // packPage places items, in the given order, on one page using rule r.
 // It returns what was placed and the indexes left over, in order.
-func packPage(items []Item, order []int, r rule) (placed []packed, left []int) {
+// turn lets a photo be turned a quarter to fit.
+func packPage(items []Item, order []int, r rule, turn bool) (placed []packed, left []int) {
 	g := GapMM
 	free := []rect{{MarginMM, MarginMM, PageW - 2*MarginMM + g, PageH - 2*MarginMM - RulerMM + g}}
 	for _, idx := range order {
 		w, h := footprint(items[idx])
-		best, rot, ok := choose(free, w+g, h+g, r)
+		best, rot, ok := choose(free, w+g, h+g, r, turn)
 		if !ok {
 			left = append(left, idx)
 			continue
@@ -67,7 +68,7 @@ func packPage(items []Item, order []int, r rule) (placed []packed, left []int) {
 }
 
 // choose is the free rectangle (and turn) the rule likes best for a w x h box.
-func choose(free []rect, w, h float64, r rule) (rect, bool, bool) {
+func choose(free []rect, w, h float64, r rule, turn bool) (rect, bool, bool) {
 	var best rect
 	var rot, ok bool
 	b1, b2 := math.Inf(1), math.Inf(1)
@@ -76,7 +77,7 @@ func choose(free []rect, w, h float64, r rule) (rect, bool, bool) {
 			w, h float64
 			rot  bool
 		}{{w, h, false}, {h, w, true}} {
-			if o.w > f.w+1e-9 || o.h > f.h+1e-9 {
+			if (o.rot && !turn) || o.w > f.w+1e-9 || o.h > f.h+1e-9 {
 				continue
 			}
 			s1, s2 := r(f, o.w, o.h)

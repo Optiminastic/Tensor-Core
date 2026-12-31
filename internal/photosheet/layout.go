@@ -12,6 +12,7 @@ package photosheet
 import (
 	"errors"
 	"image"
+	"math"
 	"math/rand/v2"
 	"sort"
 )
@@ -123,19 +124,28 @@ func Layout(items []Item) ([]Sheet, error) {
 }
 
 // fullestPage is the packing of these items that covers the most paper.
+// Photos stay upright, as the store's own sample sheets print them, unless
+// turning some fits more on the page; between equal pages, the one with
+// fewer photos turned wins.
 func fullestPage(items []Item, pending []int) ([]packed, []int) {
 	var bestPlaced []packed
 	var bestLeft []int
-	bestArea := -1.0
-	for _, order := range orderings(items, pending) {
-		for _, r := range rules {
-			placed, left := packPage(items, order, r)
-			var area float64
-			for _, p := range placed {
-				area += items[p.idx].WMM * items[p.idx].HMM
-			}
-			if area > bestArea+1e-9 {
-				bestPlaced, bestLeft, bestArea = placed, left, area
+	bestArea, bestTurned := -1.0, 0
+	for _, turn := range [2]bool{false, true} {
+		for _, order := range orderings(items, pending) {
+			for _, r := range rules {
+				placed, left := packPage(items, order, r, turn)
+				var area float64
+				turned := 0
+				for _, p := range placed {
+					area += items[p.idx].WMM * items[p.idx].HMM
+					if p.rotated {
+						turned++
+					}
+				}
+				if area > bestArea+1e-9 || (math.Abs(area-bestArea) <= 1e-9 && turned < bestTurned) {
+					bestPlaced, bestLeft, bestArea, bestTurned = placed, left, area, turned
+				}
 			}
 		}
 	}
