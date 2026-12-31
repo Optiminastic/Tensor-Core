@@ -145,7 +145,7 @@ func TestIntegrationHeartVase(t *testing.T) {
 }
 
 // The store's current inputs: the two lines are given as text-line-one and
-// text-line-two, as on order 1916371936891.
+// two-line-two, as on order 1916371936891.
 func TestIHVTakesBothLinesFromTheOrder(t *testing.T) {
 	lines, _ := json.Marshal([]map[string]any{{"sku": "IHV", "properties": []map[string]string{
 		{"name": "_has_gpo", "value": "1918146"},
@@ -153,8 +153,7 @@ func TestIHVTakesBothLinesFromTheOrder(t *testing.T) {
 		{"name": "second-initial", "value": "P"},
 		{"name": "photo", "value": "https://x/p.jpg"},
 		{"name": "text-line-one", "value": "ARKIT & PRIYA"},
-		{"name": "two-line-two", "value": "ignored: not the store's key"},
-		{"name": "text-line-two", "value": "14 - 03 - 2011"},
+		{"name": "two-line-two", "value": "14 - 03 - 2011"},
 	}}})
 	v, problem := ihvValues(gen.Order{OrderNumber: "T3DPS-3", LineItems: lines})
 	if problem != "" {

@@ -18,7 +18,8 @@ import (
 
 // The store's names for the Initials Heart Vase's inputs, as normalisePropKey
 // reads them: first-initial, second-initial, photo, text-line-one and
-// text-line-two (the two lines under the photo). Orders placed before the
+// two-line-two (the two lines under the photo; the store names line 2
+// "two-line-two", and "text-line-two" is read too in case it is renamed). Orders placed before the
 // store had the two lines carry name-of-photo-1 and name-of-photo-2 instead.
 const (
 	ihvSKU       = "IHV"
@@ -28,7 +29,8 @@ const (
 	ihvKeyName1  = "name of photo 1"
 	ihvKeyName2  = "name of photo 2"
 	ihvKeyLine1  = "text line one"
-	ihvKeyLine2  = "text line two"
+	ihvKeyLine2  = "two line two"
+	ihvKeyLine2b = "text line two"
 )
 
 // heartVaseRequest is the JSON form: an order, and what the operator changed.
@@ -165,7 +167,7 @@ func ihvValues(order gen.Order) (ihvOrderValues, string) {
 				v.name2 = value
 			case ihvKeyLine1:
 				v.line1 = value
-			case ihvKeyLine2:
+			case ihvKeyLine2, ihvKeyLine2b:
 				v.line2 = value
 			}
 		}
@@ -190,7 +192,7 @@ func isIHVSKU(sku string) bool {
 // heartVaseCard settles the two lines: the operator's when given, else line 1
 // is the order's text-line-one in the script's capitals ("ARKIT & PRIYA" is
 // "Arkit & Priya"), or its two names on older orders, and line 2 is the
-// order's text-line-two.
+// order's two-line-two.
 func heartVaseCard(c *gin.Context, v ihvOrderValues, line1, line2 string) (heartvase.Card, bool) {
 	card := heartvase.Card{
 		Line1: strings.TrimSpace(firstNonEmpty(line1, heartvase.Names(v.line1, ""), heartvase.Names(v.name1, v.name2))),
