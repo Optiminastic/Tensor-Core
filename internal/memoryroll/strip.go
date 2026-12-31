@@ -7,6 +7,7 @@ package memoryroll
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"math"
 	"strings"
 	"unicode"
@@ -184,7 +185,7 @@ func (r Roll) drawEndFrame(c *canvas, clip *path, x float64, who string) error {
 		end = DefaultEnd
 	}
 	ink := hex("#3A1D22")
-	if err := c.text(end, x+25, 29.5, 5, serifItalic, ink, textOpts{align: "center", max: 44}); err != nil {
+	if err := c.endWords(end, x+25, ink); err != nil {
 		return err
 	}
 	if err := c.text("Still choosing you, every day.", x+25, 36.5, 2.8, sans, ink, textOpts{align: "center"}); err != nil {
@@ -223,4 +224,43 @@ func (r Roll) pieces(room float64) []piece {
 		a = b
 	}
 	return append(out, piece{a, L})
+}
+
+// endWords writes the last frame's words, 5 mm high in the 44 mm the frame
+// allows. A long message from the customer ("THIS IS MY JOURNEY TOWARDS
+// 2027") would shrink to an unreadable size on one line, so when it would
+// fall below 3.6 mm it goes on two lines, split at the space nearest the
+// middle.
+func (c *canvas) endWords(end string, x float64, ink color.Color) error {
+	const size, room, least, two = 5.0, 44.0, 3.6, 4.2
+	if err := loadFonts(); err != nil {
+		return err
+	}
+	words := strings.Fields(end)
+	if c.width(end, size) <= room*size/least || len(words) < 2 {
+		return c.text(end, x, 29.5, size, serifItalic, ink, textOpts{align: "center", max: room})
+	}
+	best, bestGap, half, at := 1, math.MaxFloat64, float64(len([]rune(end)))/2, 0
+	for i := 1; i < len(words); i++ {
+		at += len([]rune(words[i-1])) + 1
+		if gap := math.Abs(float64(at) - half); gap < bestGap {
+			best, bestGap = i, gap
+		}
+	}
+	first, second := strings.Join(words[:best], " "), strings.Join(words[best:], " ")
+	sz := two
+	if w := math.Max(c.width(first, two), c.width(second, two)); w > room {
+		sz *= room / w
+	}
+	if err := c.text(first, x, 27.2, sz, serifItalic, ink, textOpts{align: "center"}); err != nil {
+		return err
+	}
+	return c.text(second, x, 27.2+sz*1.15, sz, serifItalic, ink, textOpts{align: "center"})
+}
+
+// width is how wide s sets in the end frame's face, in mm.
+func (c *canvas) width(s string, size float64) float64 {
+	_, w, closeAll := c.layout(s, size, serifItalic, 0)
+	closeAll()
+	return w
 }

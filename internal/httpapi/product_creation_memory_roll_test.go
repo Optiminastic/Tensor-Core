@@ -173,3 +173,24 @@ func TestIntegrationMemoryRoll(t *testing.T) {
 		t.Fatalf("unknown order = %d %s", rr.Code, rr.Body.String())
 	}
 }
+
+// The store's caption keys: photo 1 spelled out, the rest with digits, and
+// the last frame's message.
+func TestMRValuesReadsCaptionsAndTheLastMessage(t *testing.T) {
+	props := []map[string]string{
+		{"name": "photo-1", "value": "https://x/1.jpg"},
+		{"name": "photo-one-bottom-text", "value": "MY SUITE"},
+		{"name": "photo-2-bottom-text", "value": "MY PAINTING"},
+		{"name": "photo-8-bottom-text", "value": "CATTY"},
+		{"name": "last-message-on-roll", "value": "THIS IS MY JOUNREY TOWARDS 2027"},
+	}
+	lines, _ := json.Marshal([]map[string]any{{"sku": "MR", "properties": props}})
+	v, problem := mrValues(gen.Order{OrderNumber: "T3DPS-1", LineItems: lines})
+	if problem != "" {
+		t.Fatal(problem)
+	}
+	if v.captions[0] != "MY SUITE" || v.captions[1] != "MY PAINTING" || v.captions[7] != "CATTY" ||
+		v.end != "THIS IS MY JOUNREY TOWARDS 2027" || v.photos[0] != "https://x/1.jpg" {
+		t.Fatalf("values = %+v", v)
+	}
+}

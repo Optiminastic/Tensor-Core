@@ -32,6 +32,23 @@ const (
 
 func mrPhotoKey(n int) string { return fmt.Sprintf("photo %d", n) }
 
+// The words under each photo and on the last frame. The store writes photo
+// 1's as "photo-one-bottom-text" and the others with digits
+// ("photo-2-bottom-text"); both spellings are read for every photo.
+const mrKeyEnd = "last message on roll"
+
+var mrNumberWords = [memoryroll.MaxPhotos]string{"one", "two", "three", "four", "five", "six", "seven", "eight"}
+
+// mrCaptionIndex is the photo (from 0) a caption key belongs to, or -1.
+func mrCaptionIndex(key string) int {
+	for n := 1; n <= memoryroll.MaxPhotos; n++ {
+		if key == fmt.Sprintf("photo %d bottom text", n) || key == "photo "+mrNumberWords[n-1]+" bottom text" {
+			return n - 1
+		}
+	}
+	return -1
+}
+
 // memoryRollRequest is the JSON form: an order, and what the operator changed.
 type memoryRollRequest struct {
 	OrderNumber string                             `json:"order_number"`
@@ -65,6 +82,9 @@ type mrOrderValues struct {
 	colour, name1, name2 string
 	count                int
 	photos               [memoryroll.MaxPhotos]string
+	// captions are the words under each photo; end is the last frame's.
+	captions [memoryroll.MaxPhotos]string
+	end      string
 }
 
 // mrChoices are the operator's values; empty means the order's.
@@ -203,7 +223,13 @@ func mrValues(order gen.Order) (mrOrderValues, string) {
 				v.name2 = value
 			case mrKeyCount, mrKeyCountFix:
 				v.count = leadingNumber(value)
+			case mrKeyEnd:
+				v.end = value
 			default:
+				if i := mrCaptionIndex(key); i >= 0 {
+					v.captions[i] = value
+					continue
+				}
 				for n := 1; n <= memoryroll.MaxPhotos; n++ {
 					if key == mrPhotoKey(n) {
 						v.photos[n-1] = value
@@ -278,7 +304,17 @@ func memoryRollChoices(c *gin.Context, v mrOrderValues, ch mrChoices, uploads [m
 		return roll, false
 	}
 	roll.Photos = make([]photoframe.Photo, count)
-	roll.Capitals, roll.End, roll.Captions = ch.capitals, ch.end, ch.captions
+	roll.Capitals = ch.capitals
+	roll.End = firstNonEmpty(strings.TrimSpace(ch.end), v.end)
+	roll.Captions = make([]string, count)
+	for i := range roll.Captions {
+		if i < len(ch.captions) {
+			roll.Captions[i] = strings.TrimSpace(ch.captions[i])
+		}
+		if roll.Captions[i] == "" {
+			roll.Captions[i] = v.captions[i]
+		}
+	}
 	return roll, true
 }
 
