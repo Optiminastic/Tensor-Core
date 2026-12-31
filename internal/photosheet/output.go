@@ -109,7 +109,9 @@ func writePDF(pages []pdfPage) []byte {
 	w("%PDF-1.4\n")
 	out.Write([]byte{0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A})
 	offs[1] = out.Len()
-	w("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+	// PrintScaling /None asks the print dialog for actual size: a page shrunk
+	// to fit the printer margins prints every photo too small for its frame.
+	w("1 0 obj\n<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>\nendobj\n")
 	kids := make([]string, len(pages))
 	for i := range pages {
 		kids[i] = strconv.Itoa(3+3*i) + " 0 R"
