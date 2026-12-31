@@ -37,7 +37,7 @@ func checkSheet(t *testing.T, s Sheet) {
 			w, h = h, w
 		}
 		b := box{p.X, p.Y, p.X + w, p.Y + h}
-		if b.x0 < MarginMM-1e-6 || b.y0 < MarginMM-1e-6 || b.x1 > PageW-MarginMM+1e-6 || b.y1 > PageH-MarginMM+1e-6 {
+		if b.x0 < MarginMM-1e-6 || b.y0 < MarginMM-1e-6 || b.x1 > PageW-MarginMM+1e-6 || b.y1 > PageH-MarginMM-RulerMM+1e-6 {
 			t.Fatalf("photo outside the margins: %+v", b)
 		}
 		for _, o := range boxes {

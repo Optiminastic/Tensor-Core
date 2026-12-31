@@ -47,7 +47,7 @@ type packed struct {
 // It returns what was placed and the indexes left over, in order.
 func packPage(items []Item, order []int, r rule) (placed []packed, left []int) {
 	g := GapMM
-	free := []rect{{MarginMM, MarginMM, PageW - 2*MarginMM + g, PageH - 2*MarginMM + g}}
+	free := []rect{{MarginMM, MarginMM, PageW - 2*MarginMM + g, PageH - 2*MarginMM - RulerMM + g}}
 	for _, idx := range order {
 		w, h := footprint(items[idx])
 		best, rot, ok := choose(free, w+g, h+g, r)

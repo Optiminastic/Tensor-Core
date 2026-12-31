@@ -38,7 +38,34 @@ func (s Sheet) Render(dpi float64, lines bool) *image.RGBA {
 			outline(pg, mmRect(photoR, k))
 		}
 	}
+	drawRuler(pg, k)
 	return pg
+}
+
+// RulerText is printed beside the 100 mm bar.
+const RulerText = "Must measure 100 mm. If not, print at 100% scale."
+
+// drawRuler draws the print check in the band under the photos: a 100 mm bar
+// with a tick every 10 mm. A sheet printed "fit to page" or 2 per sheet shows
+// a short bar before a single photo is cut and found too small for its frame.
+func drawRuler(pg *image.RGBA, k float64) {
+	ink := image.NewUniform(color.RGBA{0x33, 0x33, 0x33, 0xff})
+	y0 := PageH - MarginMM - RulerMM + 1.5
+	base := y0 + 3.2
+	bar := func(x0, ya, x1, yb float64) {
+		draw.Draw(pg, image.Rect(px(x0, k), px(ya, k), px(x1, k), px(yb, k)), ink, image.Point{}, draw.Src)
+	}
+	bar(MarginMM, base-0.3, MarginMM+100, base)
+	for i := 0; i <= 10; i++ {
+		x := MarginMM + float64(i)*10
+		top := base - 1.6
+		if i%5 == 0 {
+			top = base - 3.2
+		}
+		bar(x-0.15, top, x+0.15, base)
+	}
+	width := PageW - 2*MarginMM - 104
+	blit(pg, labelTile(RulerText, px(width, k), px(LabelMM, k)), mmPoint([2]float64{MarginMM + 104, y0}, k))
 }
 
 // mmRectF is a rectangle in millimetres.

@@ -26,6 +26,9 @@ const (
 	GapMM = 3.0
 	// LabelMM is the band under each photo for its order number.
 	LabelMM = 3.2
+	// RulerMM is the band above the bottom margin kept for the print check: a
+	// 100 mm bar that shows at once whether the sheet was printed shrunk.
+	RulerMM = 6.0
 	// RingMM is the dark ring a round sticker photo is printed inside.
 	RingMM = 0.8
 	// DefaultDPI is the print resolution.
@@ -94,7 +97,7 @@ func footprint(it Item) (w, h float64) { return it.WMM, it.HMM + LabelMM }
 // ordering of the photos left is packed by every rule, and the packing that
 // covers the most paper is the sheet. What did not fit starts the next one.
 func Layout(items []Item) ([]Sheet, error) {
-	usableW, usableH := PageW-2*MarginMM, PageH-2*MarginMM
+	usableW, usableH := PageW-2*MarginMM, PageH-2*MarginMM-RulerMM
 	for _, it := range items {
 		w, h := footprint(it)
 		fits := (w <= usableW && h <= usableH) || (h <= usableW && w <= usableH)
