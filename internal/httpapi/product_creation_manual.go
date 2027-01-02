@@ -322,21 +322,27 @@ type manualBuildArgs struct {
 	variant     string
 	line        []byte
 	requestedBy string
+	// product is the builder to use; empty is a registry product (manualProduct).
+	product string
 }
 
 // queueManualBuild records and queues it, or returns the same build already
 // made or on its way (200) instead of a new one (202).
 func (s *Server) queueManualBuild(ctx context.Context, a manualBuildArgs) (gen.ProductCreationBuild, int, string) {
+	product := a.product
+	if product == "" {
+		product = manualProduct
+	}
 	if s.productBuilds == nil || s.storage == nil {
 		return gen.ProductCreationBuild{}, http.StatusConflict, "Background builds are not configured on this service."
 	}
 	if b, err := s.store.Q.FindReusableProductCreationBuild(ctx, gen.FindReusableProductCreationBuildParams{
-		BrandSlug: a.brand, Product: manualProduct, Variant: a.variant, OrderNumber: a.orderNumber,
+		BrandSlug: a.brand, Product: product, Variant: a.variant, OrderNumber: a.orderNumber,
 	}); err == nil {
 		return b, http.StatusOK, ""
 	}
 	b, err := s.store.Q.InsertManualProductCreationBuild(ctx, gen.InsertManualProductCreationBuildParams{
-		ID: uuid.New(), BrandSlug: a.brand, OrderNumber: a.orderNumber, Product: manualProduct,
+		ID: uuid.New(), BrandSlug: a.brand, OrderNumber: a.orderNumber, Product: product,
 		Variant: a.variant, RequestedBy: a.requestedBy, ManualLine: a.line,
 	})
 	if err != nil {

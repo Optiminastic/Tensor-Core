@@ -10,8 +10,11 @@ package httpapi
 // the page polls the build (product_creation_builds.go).
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -50,11 +53,11 @@ func moonLampFields(order gen.Order) (moonlamp.Size, string, string, string) {
 }
 
 // buildMoonMap fetches the photo, when there is one, and composes the moon.
-func buildMoonMap(ctx context.Context, photoURL, text string) (*moonlamp.Map, error) {
+func buildMoonMap(ctx context.Context, s *Server, photoURL, text string) (*moonlamp.Map, error) {
 	if photoURL == "" {
 		return moonlamp.BuildWith(moonlamp.Sized(), nil, text, "")
 	}
-	photo, err := fetchPhoto(ctx, photoURL)
+	photo, err := s.loadLampPhoto(ctx, photoURL)
 	if err != nil {
 		return nil, fmt.Errorf("could not load the photo: %w", err)
 	}
@@ -63,6 +66,10 @@ func buildMoonMap(ctx context.Context, photoURL, text string) (*moonlamp.Map, er
 
 // moonLampPreview answers POST .../moon-lamp with the lit, unrolled moon.
 func (s *Server) moonLampPreview(c *gin.Context) {
+	if strings.HasPrefix(c.ContentType(), "multipart/") {
+		s.moonLampUploaded(c)
+		return
+	}
 	order, _, ok := s.productCreationOrder(c, []string{"png"})
 	if !ok {
 		return
@@ -72,7 +79,7 @@ func (s *Server) moonLampPreview(c *gin.Context) {
 		detail(c, http.StatusUnprocessableEntity, problem)
 		return
 	}
-	m, err := buildMoonMap(c.Request.Context(), photo, text)
+	m, err := buildMoonMap(c.Request.Context(), s, photo, text)
 	if err != nil {
 		detail(c, http.StatusBadGateway, err.Error())
 		return
@@ -88,8 +95,23 @@ func (s *Server) moonLampPreview(c *gin.Context) {
 }
 
 // startMoonLampBuild answers POST .../moon-lamp/builds: the 3MF is built in
-// the background, one build per size.
+// the background, one build per size. With manual set it is built from the
+// values the manual preview was made from (product_creation_lamp_manual.go).
 func (s *Server) startMoonLampBuild(c *gin.Context) {
+	var req struct {
+		OrderNumber string             `json:"order_number"`
+		Manual      *moonManualRequest `json:"manual"`
+	}
+	raw, err := c.GetRawData()
+	if err != nil || json.Unmarshal(raw, &req) != nil {
+		detail(c, http.StatusUnprocessableEntity, "Enter the order number.")
+		return
+	}
+	if req.Manual != nil {
+		s.startManualMoonBuild(c, req.OrderNumber, *req.Manual)
+		return
+	}
+	c.Request.Body = io.NopCloser(bytes.NewReader(raw))
 	order, _, ok := s.productCreationOrder(c, []string{"3mf"})
 	if !ok {
 		return
@@ -109,7 +131,7 @@ func buildMoonLamp(ctx context.Context, s *Server, order gen.Order) (builtFile, 
 	if problem != "" {
 		return builtFile{}, fmt.Errorf("%s", problem)
 	}
-	m, err := buildMoonMap(ctx, photo, text)
+	m, err := buildMoonMap(ctx, s, photo, text)
 	if err != nil {
 		return builtFile{}, err
 	}

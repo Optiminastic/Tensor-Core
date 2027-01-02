@@ -22,6 +22,10 @@ import (
 const maxLampText = 40
 
 func (s *Server) nightLamp(c *gin.Context) {
+	if strings.HasPrefix(c.ContentType(), "multipart/") {
+		s.nightLampUploaded(c)
+		return
+	}
 	order, format, ok := s.productCreationOrder(c, []string{"png", "3mf"})
 	if !ok {
 		return
@@ -113,7 +117,7 @@ func lampLine(li production.LineItem) (photo, text string, score int) {
 			continue
 		}
 		switch {
-		case key == "file 1" && strings.HasPrefix(value, "https://"):
+		case key == "file 1" && (strings.HasPrefix(value, "https://") || strings.HasPrefix(value, uploadedPhotoScheme)):
 			photo, score = value, score+2
 		case photo == "" && (strings.Contains(key, "photo") || strings.Contains(key, "image")) &&
 			strings.HasPrefix(value, "https://"):
