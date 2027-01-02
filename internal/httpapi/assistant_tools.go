@@ -77,6 +77,7 @@ func ts(t pgtype.Timestamptz) *string {
 // does not name it.
 func (s *Server) assistantTools(brand string) []assistant.Tool {
 	tools := append(s.baseAssistantTools(brand), s.moreAssistantTools(brand)...)
+	tools = append(tools, s.photoPackTools(brand)...)
 	return append(tools, s.customModelTools(brand)...)
 }
 

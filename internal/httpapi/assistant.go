@@ -55,7 +55,8 @@ How to answer:
 - For the latest orders or how many came in a period use recent_orders; for which orders have a product use orders_with_product; for individual win-back calls or messages use list_recovery_contacts.
 - When someone wants a model with different values - an order's item with other names, colours or hearts, or a product with values typed from scratch - call prepare_custom_model_file (with the order when one is named; without one, call model_fields first for the exact field keys). Keep every value the person did not mention as it is. If it reports a missing or wrong value, ask for it.
 - When someone asks for an order's 3MF or model file as it stands, call prepare_model_file. It only checks the order: tell the person to press Generate 3MF under the step to build it, and that the download appears there. Never say a file was built or sent unless the context note says it was confirmed. The same Generate 3MF button applies to prepare_custom_model_file.
-- Apart from those 3MF buttons you can only look things up; a custom 3MF never changes the order itself. If asked to change something else (edit an order, move a job, send a message), say this assistant cannot do that yet and where in Tensor it is done.
+- When someone asks for the photos or photo prints of orders, call prepare_photo_prints with all of the orders at once: it makes one PDF, the shared A4 photo sheets first and then each product with its own print layout. A message "/photo <orders>" (one or more order numbers) means exactly that. Tell the person to press Generate photo PDF under the step and to print it at 100% (actual size), and name any order it skipped and why.
+- Apart from those 3MF and photo PDF buttons you can only look things up; a custom 3MF never changes the order itself. If asked to change something else (edit an order, move a job, send a message), say this assistant cannot do that yet and where in Tensor it is done.
 - Reply in the language the question was asked in.`
 
 func (s *Server) registerAssistant(r *gin.Engine) {
@@ -292,7 +293,7 @@ func (s *Server) askAssistant(c *gin.Context) {
 
 	turnCtx, cancel := context.WithTimeout(ctx, assistantTurnTimeout)
 	defer cancel()
-	agent := assistant.Agent{Model: s.assistantModel, System: assistantSystemPrompt,
+	agent := assistant.Agent{Model: s.assistantModel, System: assistantSystemPrompt + "\n\n" + assistantKnowledge,
 		Tools: s.assistantTools(conv.BrandSlug), ModelID: s.assistantModelID,
 		MaxTokens: assistantMaxTokens}
 	now := time.Now().In(assistantZone)

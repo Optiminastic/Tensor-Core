@@ -50,6 +50,8 @@ func (s *Server) registerProductCreation(r *gin.Engine) {
 	read := s.guards.RequirePermission(auth.ProductionRead.Key())
 	g.POST("/moon-lamp", read, s.moonLampPreview)
 	g.POST("/moon-lamp/builds", read, s.startMoonLampBuild)
+	// Every photo print of the orders in one PDF (the Assistant's /photo).
+	g.POST("/photo-pack", read, s.photoPack)
 	g.GET("/builds/:id", read, s.productBuild)
 	g.GET("/builds/:id/file", read, s.productBuildFile)
 	g.GET("/builds/:id/preview", read, s.productBuildPreview)
